@@ -105,6 +105,7 @@ namespace Racials::Internal
 
     [[nodiscard]] bool IsReady();
     [[nodiscard]] bool IsAvgInstalled();
+    [[nodiscard]] bool IsAvgReady();
 
     [[nodiscard]] RE::Actor* Player();
     [[nodiscard]] bool HasPerk(RE::Actor* a_actor, RE::BGSPerk* a_perk);
@@ -132,6 +133,9 @@ namespace Racials::Internal
     void BumpStacks(RE::Actor* a_actor, RE::ActorValue a_av, std::int32_t a_max, const char* a_counter,
                     const char* a_why);
     void WakeOutOfCombat();
+    void MarkHudDirty();
+    void OnPlayerStateMenuClosed();
+    void SetMainMenuOpen(bool a_open);
 }
 
 namespace Racials::Nord
@@ -139,6 +143,7 @@ namespace Racials::Nord
     void LoadForms();
     bool ResolveExtraValues(bool a_avgPresent);
     void OnGameLoaded();
+    [[nodiscard]] bool HasRacialPerk(RE::Actor* a_actor);
     void OnTick(RE::Actor* a_player);
     void OnCombatTick(RE::Actor* a_player);
     void OnOutOfCombatTick(RE::Actor* a_player, float a_peaceFor);
@@ -159,6 +164,7 @@ namespace Racials::Argonian
     void LoadForms();
     bool ResolveExtraValues(bool a_avgPresent);
     void OnGameLoaded();
+    [[nodiscard]] bool HasRacialPerk(RE::Actor* a_actor);
     void OnCombatTick(RE::Actor* a_player);
     void OnOutOfCombatTick(RE::Actor* a_player, float a_peaceFor);
     [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
@@ -179,7 +185,7 @@ namespace Racials::Altmer
     void LoadForms();
     bool ResolveExtraValues(bool a_avgPresent);
     void OnGameLoaded();
-    void OnTick(RE::Actor* a_player);
+    void OnTick(RE::Actor* a_player, float a_delta);
     [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
     void DecayStep(RE::Actor* a_player);
     void OnLeaveCombat(RE::Actor* a_actor);
@@ -196,7 +202,8 @@ namespace Racials::Dunmer
     void LoadForms();
     bool ResolveExtraValues(bool a_avgPresent);
     void OnGameLoaded();
-    void OnTick(RE::Actor* a_player);
+    [[nodiscard]] bool HasRacialPerk(RE::Actor* a_actor);
+    void OnTick(RE::Actor* a_player, float a_delta);
     void OnCombatTick(RE::Actor* a_player);
     void OnOutOfCombatTick(RE::Actor* a_player, float a_peaceFor);
     [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
@@ -249,7 +256,7 @@ namespace Racials::Breton
     bool ResolveExtraValues(bool a_avgPresent);
     void Register();
     void OnGameLoaded();
-    void OnTick(RE::Actor* a_player);
+    void OnTick(RE::Actor* a_player, float a_delta);
     void OnLeaveCombat(RE::Actor* a_actor);
     void OnHitDealt(const Internal::HitContext& a_hit);
     void OnHitTaken(const Internal::IncomingHitContext& a_hit);
@@ -265,6 +272,7 @@ namespace Racials::Orsimer
     bool ResolveExtraValues(bool a_avgPresent);
     void Register();
     void OnGameLoaded();
+    [[nodiscard]] bool HasRacialPerk(RE::Actor* a_actor);
     void OnOutOfCombatTick(RE::Actor* a_player, bool a_firstPeaceFrame);
     [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
     void DecayStep(RE::Actor* a_player);
@@ -283,7 +291,8 @@ namespace Racials::Redguard
     void LoadForms();
     void ResolveExtraValues(bool a_avgPresent);
     void OnGameLoaded();
-    void SyncDodgeCost(RE::Actor* a_player);
+    void TryInitialLoadSync(RE::Actor* a_player);
+    void RefreshOnStateChange(RE::Actor* a_player);
     void OnHitDealt(const Internal::HitContext& a_hit);
     void OnPlayerDodge(RE::Actor* a_player);
     void OnEquip(const Internal::EquipContext& a_equip);

@@ -66,10 +66,23 @@ namespace MenuDetail
         std::mutex g_cardLock;
         std::shared_ptr<const Card> g_card;
         std::atomic<bool> g_cardQueued{ false };
+        std::atomic<bool> g_switchesSynced{ false };
+        std::atomic<bool> g_switchesQueued{ false };
         std::atomic<std::uint32_t> g_drawThread{ 0 };
         bool g_threadsLogged{ false };
 
         constexpr auto CARD_REFRESH = std::chrono::milliseconds(250);
+        constexpr auto SWITCH_REFRESH = std::chrono::milliseconds(500);
+
+        void RefreshSwitches()
+        {
+            auto& s = State();
+            Refresh(s.negativesView, Menu::RacialNegativesEnabled() ? 1.0f : 0.0f);
+            Refresh(s.masteryView, Menu::DrawbackMasteryEnabled() ? 1.0f : 0.0f);
+            Refresh(s.meleeView, s.thuumMelee ? s.thuumMelee->value : 0.0f);
+            Refresh(s.powerView, s.thuumPower ? s.thuumPower->value : 0.0f);
+            g_switchesSynced.store(true, std::memory_order_release);
+        }
 
         [[nodiscard]] bool IsPluginLoaded(RE::TESDataHandler* a_data, std::string_view a_mod)
         {
@@ -592,11 +605,7 @@ namespace MenuDetail
             g_cardQueued.store(true);
             lastRequest = now;
             tasks->AddTask([]() {
-                auto& s = State();
-                Refresh(s.negativesView, Menu::RacialNegativesEnabled() ? 1.0f : 0.0f);
-                Refresh(s.masteryView, Menu::DrawbackMasteryEnabled() ? 1.0f : 0.0f);
-                Refresh(s.meleeView, s.thuumMelee ? s.thuumMelee->value : 0.0f);
-                Refresh(s.powerView, s.thuumPower ? s.thuumPower->value : 0.0f);
+                RefreshSwitches();
                 auto card = std::make_shared<const Card>(BuildCard());
                 {
                     std::scoped_lock lock(g_cardLock);
@@ -683,5 +692,23 @@ namespace MenuDetail
         RequestCard();
         std::scoped_lock lock(g_cardLock);
         return g_card;
+    }
+
+    bool EnsureSwitchSync()
+    {
+        static std::chrono::steady_clock::time_point lastSync{};
+        const auto now = std::chrono::steady_clock::now();
+        if (!g_switchesQueued.load(std::memory_order_acquire) &&
+            (!g_switchesSynced.load(std::memory_order_acquire) || now - lastSync >= SWITCH_REFRESH)) {
+            if (const auto* tasks = SKSE::GetTaskInterface()) {
+                g_switchesQueued.store(true, std::memory_order_release);
+                lastSync = now;
+                tasks->AddTask([]() {
+                    RefreshSwitches();
+                    g_switchesQueued.store(false, std::memory_order_release);
+                });
+            }
+        }
+        return g_switchesSynced.load(std::memory_order_acquire);
     }
 }

@@ -34,7 +34,6 @@ namespace
     // TK Dodge Addon's own extra value, kNone when it isn't installed, so the addon stays optional
     RE::ActorValue g_dodgeCostAV{ RE::ActorValue::kNone };
     bool g_dodgeDiscountApplied{ false };
-    bool g_lastHasPerk{ false };
     bool g_pendingLoadSync{ false };
 
     bool g_castingOwnSpell{ false };
@@ -91,7 +90,6 @@ namespace
         if (!a_actor || g_dodgeCostAV == RE::ActorValue::kNone) return;
 
         const bool hasPerk = Hub::HasPerk(a_actor, g_forms.perk);
-        g_lastHasPerk = hasPerk;
 
         // Leave non-Redguard saves alone unless we previously wrote the discount during this session
         if (!hasPerk && !g_dodgeDiscountApplied) return;
@@ -127,7 +125,12 @@ namespace
 
         logger::debug("shehai: {} -> {} of {}, {}", prior, g_shehaiCount, target, a_why);
 
-        if (g_shehaiCount < target) return;
+        if (g_shehaiCount < target) {
+            if (a_actor == Hub::Player()) {
+                Hub::MarkHudDirty();
+            }
+            return;
+        }
 
         g_shehaiCount = 0;
         {
@@ -135,6 +138,7 @@ namespace
             Hub::CastOn(g_forms.shehaiSpell, a_actor, a_actor);
         }
         if (a_actor == Hub::Player()) {
+            Hub::MarkHudDirty();
             Notify::Show(SHEHAI_MESSAGE);
         }
         logger::debug("power: Shehai answered");
@@ -168,7 +172,6 @@ namespace Racials::Redguard
     {
         g_castingOwnSpell = false;
         g_dodgeDiscountApplied = false;
-        g_lastHasPerk = false;
         g_pendingLoadSync = true;
         g_shehaiCount = 0;
         g_shehaiLast = {};
@@ -178,22 +181,17 @@ namespace Racials::Redguard
         RefreshDodgeCost(Hub::Player());
     }
 
-    void SyncDodgeCost(RE::Actor* a_player)
+    void TryInitialLoadSync(RE::Actor* a_player)
     {
-        if (!a_player || g_dodgeCostAV == RE::ActorValue::kNone) return;
-
         // Re-apply once 3D settles so initial save load overwrites AVG's restored 1.0 without waiting for an equip
-        if (g_pendingLoadSync && a_player->Is3DLoaded()) {
-            g_pendingLoadSync = false;
-            RefreshDodgeCost(a_player);
-            return;
-        }
+        if (!g_pendingLoadSync || !a_player || !a_player->Is3DLoaded()) return;
+        g_pendingLoadSync = false;
+        RefreshDodgeCost(a_player);
+    }
 
-        // Catch showracemenu or console race/perk changes without per-frame work
-        const bool hasPerk = Hub::HasPerk(a_player, g_forms.perk);
-        if (hasPerk != g_lastHasPerk) {
-            RefreshDodgeCost(a_player);
-        }
+    void RefreshOnStateChange(RE::Actor* a_player)
+    {
+        RefreshDodgeCost(a_player);
     }
 
     void OnHitDealt(const Internal::HitContext& a_hit)

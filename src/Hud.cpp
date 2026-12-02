@@ -13,6 +13,7 @@
 #include <IconsGameIcons.h>
 
 #include "ArcaneAtlas.h"
+#include "Racials.h"
 #include "Settings.h"
 
 namespace
@@ -155,9 +156,16 @@ namespace
     // Full while there is something to show, then fading out, and always full while the FLICK menu is open so it can be placed
     [[nodiscard]] float Alpha(const Unpacked& a_reading)
     {
-        if (!g_enabled.load() || a_reading.counter == Hud::Counter::kNone) return 0.0f;
-        if (FUCK::IsMenuOpen() || g_alwaysShow.load() || a_reading.wanted) return 1.0f;
-        return std::clamp(1.0f - SecondsSince(g_lastWanted.load()) / FADE_SECONDS, 0.0f, 1.0f);
+        if (!g_enabled.load(std::memory_order_relaxed) || a_reading.counter == Hud::Counter::kNone) return 0.0f;
+        if (FUCK::IsMenuOpen() || g_alwaysShow.load(std::memory_order_relaxed) || a_reading.wanted) return 1.0f;
+        auto lastWanted = g_lastWanted.load(std::memory_order_relaxed);
+        if (lastWanted == 0) return 0.0f;
+        const float elapsed = SecondsSince(lastWanted);
+        if (elapsed >= FADE_SECONDS) {
+            g_lastWanted.compare_exchange_strong(lastWanted, 0, std::memory_order_relaxed);
+            return 0.0f;
+        }
+        return std::clamp(1.0f - elapsed / FADE_SECONDS, 0.0f, 1.0f);
     }
 
     [[nodiscard]] float MeasureAtlasText(std::string_view a_text, float a_capH)
@@ -228,7 +236,7 @@ namespace
         const char* Id() const override { return "RacialCounter"; }
         const char* Title() const override { return "Racial Counter"; }
 
-        bool IsOpen() const override { return Alpha(Unpack(g_reading.load())) > 0.0f; }
+        bool IsOpen() const override { return Alpha(Unpack(g_reading.load(std::memory_order_acquire))) > 0.0f; }
         void SetOpen(bool) override {}
 
         // kHideWithHUD makes it a HUD widget, kEditable and kScalable let the player move and size it from the FLICK menu
@@ -252,7 +260,7 @@ namespace
 
         void Draw() override
         {
-            const auto reading = Unpack(g_reading.load());
+            const auto reading = Unpack(g_reading.load(std::memory_order_acquire));
             const float alpha = Alpha(reading);
             if (alpha <= 0.0f) return;
 
@@ -629,10 +637,10 @@ namespace Hud
                             (a_reading.inCombat || a_reading.value > 0 || a_reading.lit || a_reading.crisis);
         // Stamped on the first reading with nothing to show too, so the fade starts from full
         if (wanted || g_wasWanted) {
-            g_lastWanted.store(Now());
+            g_lastWanted.store(Now(), std::memory_order_relaxed);
         }
         g_wasWanted = wanted;
-        g_reading.store(Pack(a_reading, wanted));
+        g_reading.store(Pack(a_reading, wanted), std::memory_order_release);
 
         if (a_reading.counter != g_loggedCounter) {
             logger::debug("hud: counter {} -> {}", static_cast<int>(g_loggedCounter), static_cast<int>(a_reading.counter));
@@ -677,6 +685,9 @@ namespace Hud
     {
         g_enabled = a_enabled;
         Settings::SaveSetting("CounterHud", a_enabled ? 1.0f : 0.0f);
+        if (a_enabled) {
+            Racials::RequestHudRefresh();
+        }
         logger::info("Menu: CounterHud = {}", a_enabled ? 1 : 0);
     }
 
@@ -751,6 +762,9 @@ namespace Hud
     {
         g_alwaysShow = a_enabled;
         Settings::SaveSetting("HudAlwaysShow", a_enabled ? 1.0f : 0.0f);
+        if (a_enabled) {
+            Racials::RequestHudRefresh();
+        }
         logger::info("Menu: HudAlwaysShow = {}", a_enabled ? 1 : 0);
     }
 

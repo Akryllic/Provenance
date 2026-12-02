@@ -168,6 +168,11 @@ namespace Racials::Nord
         g_mettleLastSwing = {};
     }
 
+    bool HasRacialPerk(RE::Actor* a_actor)
+    {
+        return Hub::HasPerk(a_actor, g_forms.perk);
+    }
+
     void OnTick(RE::Actor* a_player)
     {
         WatchShouts(a_player);

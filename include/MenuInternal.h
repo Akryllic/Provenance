@@ -185,6 +185,7 @@ namespace MenuDetail
 
     void LoadCardForms();
     [[nodiscard]] std::shared_ptr<const Card> LatestCard();
+    [[nodiscard]] bool EnsureSwitchSync();
 
     void RegisterBloodlinePage();
     void RegisterSettingsPages();

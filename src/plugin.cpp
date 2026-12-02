@@ -34,8 +34,17 @@ namespace
             Menu::Register();
             break;
 
+        case SKSE::MessagingInterface::kPreLoadGame:
+            Racials::OnPreLoadGame();
+            break;
+
         // Extra value ids are assigned per save, so they have to be resolved again on every load
         case SKSE::MessagingInterface::kPostLoadGame:
+            // SKSE passes the kPostLoadGame success flag as the pointer value itself, nullptr on failure (vinymayan/Trick-Death/src/plugin.cpp:99-102)
+            if (!a_message->data) {
+                Racials::OnPreLoadGame();
+                break;
+            }
             Racials::ResolveExtraValues();
             Racials::OnGameLoaded();
             if (Settings::ForceSettingsOnLoad()) {

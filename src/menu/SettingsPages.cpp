@@ -111,8 +111,7 @@ namespace MenuDetail
 
             void Draw() override
             {
-                const auto card = LatestCard();
-                if (!card) {
+                if (!EnsureSwitchSync()) {
                     FUCK::TextDisabled("%s", "Reading your settings...");
                     return;
                 }
@@ -218,9 +217,9 @@ namespace MenuDetail
                     "With Precision installed this is a share of the blow's damage; without it, a share of max health.\n"
                     "Set to 0 to disable.");
 
-                if (card->precisionDriving) {
+                if (Racials::PrecisionDriving()) {
                     FUCK::TextDisabled("  Precision found: returns %.0f%% of a blow's damage at ten stacks.",
-                                       card->bloodthirstDamageShare * 100.0f);
+                                       Racials::BloodthirstDamageShare() * 100.0f);
                 } else {
                     FUCK::TextDisabled("  Precision not found: returns a share of max health instead.");
                 }

@@ -159,6 +159,7 @@ namespace
             g_reachedMaxAt = a_now;
         }
         AddStacks(a_khajiit, POUNCE_STACK_GAIN, "stealth strike Pounce");
+        Hub::MarkHudDirty();
         Notify::Show(POUNCE_MESSAGE);
         logger::debug("power: Jone's Pounce triggered on stealth strike against {}", Hub::Who(a_victim));
         return true;

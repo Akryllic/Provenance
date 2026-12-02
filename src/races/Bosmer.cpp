@@ -146,6 +146,7 @@ namespace Racials::Bosmer
                 OwnCastGuard guard;
                 Hub::CastOn(g_forms.markSpell, a_hit.aggressor, a_hit.victim);
                 g_markedTarget = a_hit.victim->GetHandle();
+                Hub::MarkHudDirty();
                 logger::debug("power: Mark of the Horn {} on {}", wasMarked ? "refreshed" : "branded",
                               Hub::Who(a_hit.victim));
             }
@@ -191,6 +192,7 @@ namespace Racials::Bosmer
             GreenPact::NotifyOathBroken();
             OwnCastGuard guard;
             Hub::CastOn(g_forms.oathPenaltySpell, a_equip.actor, a_equip.actor);
+            Hub::MarkHudDirty();
             logger::debug("power: Green Pact broken by eating {}", potion->GetName());
         }
     }
@@ -199,6 +201,7 @@ namespace Racials::Bosmer
     {
         if (auto* player = Hub::Player(); player && g_forms.oathPenaltySpell) {
             Hub::DispelEffectsFrom(player, g_forms.oathPenaltySpell);
+            Hub::MarkHudDirty();
         }
     }
 

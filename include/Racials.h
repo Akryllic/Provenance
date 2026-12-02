@@ -21,8 +21,14 @@ namespace Racials
     /// @note None of this state belongs to a character, and the animation graph the sink was on is gone.
     void OnGameLoaded();
 
+    /// @brief Pause tick work and clear the HUD while a save is loading or failing to load.
+    void OnPreLoadGame();
+
     /// @brief Register the combat, hit and equip sinks.
     void Register();
+
+    /// @brief Mark the HUD reading dirty so the next main-update tick publishes fresh state.
+    void RequestHudRefresh();
 
     /// @brief Current state, for the My Bloodline and Diagnostics pages.
     struct Snapshot {

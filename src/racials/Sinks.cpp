@@ -147,14 +147,20 @@ namespace
             }
 
             Racials::Nord::OnLeaveCombat(actor);
-            Racials::Argonian::OnLeaveCombat(actor);
-            Racials::Altmer::OnLeaveCombat(actor);
-            Racials::Dunmer::OnLeaveCombat(actor);
-            Racials::Imperial::OnLeaveCombat(actor);
-            Racials::Khajiit::OnLeaveCombat(actor);
-            Racials::Breton::OnLeaveCombat(actor);
-            Racials::Orsimer::OnLeaveCombat(actor);
-            Racials::Bosmer::OnLeaveCombat(actor);
+            if (actor == Hub::Player()) {
+                Racials::Argonian::OnLeaveCombat(actor);
+                Racials::Altmer::OnLeaveCombat(actor);
+                Racials::Dunmer::OnLeaveCombat(actor);
+                Racials::Imperial::OnLeaveCombat(actor);
+                Racials::Khajiit::OnLeaveCombat(actor);
+                Racials::Breton::OnLeaveCombat(actor);
+                Racials::Orsimer::OnLeaveCombat(actor);
+                Racials::Bosmer::OnLeaveCombat(actor);
+            } else {
+                if (Racials::Orsimer::HasRacialPerk(actor)) {
+                    Racials::Orsimer::OnLeaveCombat(actor);
+                }
+            }
 
             return RE::BSEventNotifyControl::kContinue;
         }
@@ -177,103 +183,123 @@ namespace
             }
 
             auto* aggressor = a_event->cause ? a_event->cause->As<RE::Actor>() : nullptr;
-            if (!aggressor) {
-                return RE::BSEventNotifyControl::kContinue;
-            }
-
-            Hub::HitContext hit;
-            hit.aggressor = aggressor;
-            hit.byPlayer = aggressor == Hub::Player();
-            hit.blocked = a_event->flags.all(RE::TESHitEvent::Flag::kHitBlocked);
-            hit.bashed = a_event->flags.all(RE::TESHitEvent::Flag::kBashAttack);
-            hit.powerAttack = a_event->flags.all(RE::TESHitEvent::Flag::kPowerAttack);
-            // TESHitEvent flags carry stealth attacks directly (powerof3/PapyrusExtenderSSE/src/Game/HookedEventHandler.cpp:82)
-            hit.sneakAttack = a_event->flags.all(RE::TESHitEvent::Flag::kSneakAttack);
-            hit.source = a_event->source ? RE::TESForm::LookupByID(a_event->source) : nullptr;
-            hit.weapon = hit.source ? hit.source->As<RE::TESObjectWEAP>() : nullptr;
-
-            // projectile is 0 on almost every arrow hit, so the weapon type is the only way to tell
-            hit.meleeWeaponHit = hit.weapon && hit.weapon->IsMelee();
-            hit.bowHit = hit.weapon && !hit.bashed && IsBowWeapon(hit.weapon);
-
-            hit.victim = a_event->target ? a_event->target->As<RE::Actor>() : nullptr;
-
-            // While the hit log is counting down these go out at info, so a short capture doesn't need debug turned on
-            if (hit.byPlayer && (g_hitLogRemaining > 0 || spdlog::should_log(spdlog::level::debug))) {
-                const auto line = std::format(
-                    "hit: source {:08X} {} \"{}\" | projectile {:08X} | melee={} bow={} bash={} power={} sneak={} blocked={}",
-                    a_event->source, SourceKind(hit.source), hit.source ? hit.source->GetName() : "",
-                    a_event->projectile, hit.meleeWeaponHit, hit.bowHit, hit.bashed, hit.powerAttack, hit.sneakAttack,
-                    hit.blocked);
-                if (g_hitLogRemaining > 0) {
-                    --g_hitLogRemaining;
-                    logger::info("{} | {} left", line, g_hitLogRemaining);
-                } else {
-                    logger::debug("{}", line);
-                }
-            }
-
-            // A corpse is not a fight, so it feeds neither stacks nor lifesteal
-            hit.liveVictim = hit.victim && hit.victim != aggressor && !hit.victim->IsDead();
-
-            Racials::Nord::OnHitDealt(hit);
-            Racials::Argonian::OnHitDealt(hit);
-            Racials::Altmer::OnHitDealt(hit);
-            Racials::Dunmer::OnHitDealt(hit);
-            Racials::Imperial::OnHitDealt(hit);
-            Racials::Khajiit::OnHitDealt(hit);
-            Racials::Breton::OnHitDealt(hit);
-            Racials::Orsimer::OnHitDealt(hit);
-            Racials::Redguard::OnHitDealt(hit);
-            Racials::Bosmer::OnHitDealt(hit);
-
-            return RE::BSEventNotifyControl::kContinue;
-        }
-    };
-
-    // The mirror of HitSink: whoever took the blow, rather than whoever landed it
-    class IncomingHitSink : public RE::BSTEventSink<RE::TESHitEvent>
-    {
-    public:
-        static IncomingHitSink* GetSingleton()
-        {
-            static IncomingHitSink instance;
-            return &instance;
-        }
-
-        RE::BSEventNotifyControl ProcessEvent(const RE::TESHitEvent* a_event,
-                                              RE::BSTEventSource<RE::TESHitEvent>*) override
-        {
-            if (!a_event || !Hub::IsReady()) {
-                return RE::BSEventNotifyControl::kContinue;
-            }
-
             auto* victim = a_event->target ? a_event->target->As<RE::Actor>() : nullptr;
-            if (!victim || victim->IsDead()) {
+            if (!aggressor && !victim) {
                 return RE::BSEventNotifyControl::kContinue;
             }
-            if (a_event->cause && a_event->cause.get() == victim) {
+
+            auto* player = Hub::Player();
+            const bool byPlayer = aggressor && aggressor == player;
+            const bool victimIsPlayer = victim && victim == player;
+            if (!byPlayer && !victimIsPlayer && !Racials::Nord::HasRacialPerk(aggressor) &&
+                !Racials::Orsimer::HasRacialPerk(aggressor) && !Racials::Orsimer::HasRacialPerk(victim)) {
                 return RE::BSEventNotifyControl::kContinue;
             }
 
             auto* source = a_event->source ? RE::TESForm::LookupByID(a_event->source) : nullptr;
             auto* weapon = source ? source->As<RE::TESObjectWEAP>() : nullptr;
+            const bool blocked = a_event->flags.all(RE::TESHitEvent::Flag::kHitBlocked);
+            const bool meleeWeaponHit = weapon && weapon->IsMelee();
 
-            Hub::IncomingHitContext hit;
-            hit.victim = victim;
-            hit.cause = a_event->cause.get();
-            hit.source = source;
-            hit.weapon = weapon;
-            hit.isPlayer = victim == Hub::Player();
-            hit.blocked = a_event->flags.all(RE::TESHitEvent::Flag::kHitBlocked);
-            hit.meleeWeaponHit = weapon && weapon->IsMelee();
+            if (aggressor) {
+                Hub::HitContext hit;
+                hit.aggressor = aggressor;
+                hit.victim = victim;
+                hit.source = source;
+                hit.weapon = weapon;
+                hit.byPlayer = byPlayer;
+                hit.blocked = blocked;
+                hit.bashed = a_event->flags.all(RE::TESHitEvent::Flag::kBashAttack);
+                hit.powerAttack = a_event->flags.all(RE::TESHitEvent::Flag::kPowerAttack);
+                // TESHitEvent flags carry stealth attacks directly (powerof3/PapyrusExtenderSSE/src/Game/HookedEventHandler.cpp:82)
+                hit.sneakAttack = a_event->flags.all(RE::TESHitEvent::Flag::kSneakAttack);
+                // projectile is 0 on almost every arrow hit, so the weapon type is the only way to tell
+                hit.meleeWeaponHit = meleeWeaponHit;
+                hit.bowHit = weapon && !hit.bashed && IsBowWeapon(weapon);
 
-            Racials::Nord::OnHitTaken(hit);
-            Racials::Argonian::OnHitTaken(hit);
-            Racials::Dunmer::OnHitTaken(hit);
-            Racials::Imperial::OnHitTaken(hit);
-            Racials::Breton::OnHitTaken(hit);
-            Racials::Orsimer::OnHitTaken(hit);
+                // While the hit log is counting down these go out at info, so a short capture doesn't need debug turned on
+                if (byPlayer && (g_hitLogRemaining > 0 || spdlog::should_log(spdlog::level::debug))) {
+                    const auto line = std::format(
+                        "hit: source {:08X} {} \"{}\" | projectile {:08X} | melee={} bow={} bash={} power={} sneak={} blocked={}",
+                        a_event->source, SourceKind(source), source ? source->GetName() : "", a_event->projectile,
+                        hit.meleeWeaponHit, hit.bowHit, hit.bashed, hit.powerAttack, hit.sneakAttack, blocked);
+                    if (g_hitLogRemaining > 0) {
+                        --g_hitLogRemaining;
+                        logger::info("{} | {} left", line, g_hitLogRemaining);
+                    } else {
+                        logger::debug("{}", line);
+                    }
+                }
+
+                // A corpse is not a fight, so it feeds neither stacks nor lifesteal
+                hit.liveVictim = victim && victim != aggressor && !victim->IsDead();
+
+                if (byPlayer) {
+                    Racials::Nord::OnHitDealt(hit);
+                    Racials::Argonian::OnHitDealt(hit);
+                    Racials::Altmer::OnHitDealt(hit);
+                    Racials::Dunmer::OnHitDealt(hit);
+                    Racials::Imperial::OnHitDealt(hit);
+                    Racials::Khajiit::OnHitDealt(hit);
+                    Racials::Breton::OnHitDealt(hit);
+                    Racials::Orsimer::OnHitDealt(hit);
+                    Racials::Redguard::OnHitDealt(hit);
+                    Racials::Bosmer::OnHitDealt(hit);
+                } else {
+                    Racials::Nord::OnHitDealt(hit);
+                    Racials::Orsimer::OnHitDealt(hit);
+                }
+            }
+
+            if (victim && !victim->IsDead() && (!a_event->cause || a_event->cause.get() != victim)) {
+                Hub::IncomingHitContext hit;
+                hit.victim = victim;
+                hit.cause = a_event->cause.get();
+                hit.source = source;
+                hit.weapon = weapon;
+                hit.isPlayer = victimIsPlayer;
+                hit.blocked = blocked;
+                hit.meleeWeaponHit = meleeWeaponHit;
+
+                if (victimIsPlayer) {
+                    Racials::Nord::OnHitTaken(hit);
+                    Racials::Argonian::OnHitTaken(hit);
+                    Racials::Dunmer::OnHitTaken(hit);
+                    Racials::Imperial::OnHitTaken(hit);
+                    Racials::Breton::OnHitTaken(hit);
+                    Racials::Orsimer::OnHitTaken(hit);
+                } else {
+                    Racials::Orsimer::OnHitTaken(hit);
+                }
+            }
+
+            return RE::BSEventNotifyControl::kContinue;
+        }
+    };
+
+    // Watch the main menu, race menu and console so idle ticks and cached race flags stay in sync (lambdacdm1/Apprentice/src/events.cpp:8-19)
+    class MenuSink : public RE::BSTEventSink<RE::MenuOpenCloseEvent>
+    {
+    public:
+        static MenuSink* GetSingleton()
+        {
+            static MenuSink instance;
+            return &instance;
+        }
+
+        RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* a_event,
+                                              RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override
+        {
+            if (!a_event) {
+                return RE::BSEventNotifyControl::kContinue;
+            }
+
+            if (a_event->menuName == RE::MainMenu::MENU_NAME) {
+                Hub::SetMainMenuOpen(a_event->opening);
+            } else if (!a_event->opening && (a_event->menuName == RE::RaceSexMenu::MENU_NAME ||
+                                             a_event->menuName == RE::Console::MENU_NAME)) {
+                Hub::OnPlayerStateMenuClosed();
+            }
 
             return RE::BSEventNotifyControl::kContinue;
         }
@@ -460,14 +486,18 @@ namespace Racials::Sinks
         // Registered unconditionally, each sink early-outs on its own INI switch
         holder->AddEventSink<RE::TESCombatEvent>(CombatSink::GetSingleton());
         holder->AddEventSink<RE::TESHitEvent>(HitSink::GetSingleton());
-        holder->AddEventSink<RE::TESHitEvent>(IncomingHitSink::GetSingleton());
         holder->AddEventSink<RE::TESEquipEvent>(EquipSink::GetSingleton());
         holder->AddEventSink<RE::TESDeathEvent>(DeathSink::GetSingleton());
         holder->AddEventSink<RE::TESSpellCastEvent>(SpellCastSink::GetSingleton());
         holder->AddEventSink<RE::TESMagicEffectApplyEvent>(MagicEffectApplySink::GetSingleton());
 
+        if (auto* ui = RE::UI::GetSingleton()) {
+            ui->AddEventSink<RE::MenuOpenCloseEvent>(MenuSink::GetSingleton());
+            Hub::SetMainMenuOpen(ui->IsMenuOpen(RE::MainMenu::MENU_NAME));
+        }
+
         TryAttachDodgeSink();
-        logger::info("Racials: event sinks registered (combat, hit x2, equip, death, spell cast, magic apply).");
+        logger::info("Racials: event sinks registered (combat, hit, equip, death, spell cast, magic apply, menu).");
     }
 
     void OnGameLoaded()

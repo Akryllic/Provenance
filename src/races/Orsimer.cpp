@@ -270,6 +270,11 @@ namespace Racials::Orsimer
         g_lastSwing = {};
     }
 
+    bool HasRacialPerk(RE::Actor* a_actor)
+    {
+        return Hub::HasPerk(a_actor, g_forms.perk);
+    }
+
     void OnOutOfCombatTick(RE::Actor*, bool a_firstPeaceFrame)
     {
         // Reports once per fight on the first frame out of combat, a gap means Precision missed some hits

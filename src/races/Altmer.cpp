@@ -18,6 +18,7 @@ namespace
     // Wait a split second after the first hit lands so AoE spells buff everyone in the blast before the marker drops
     constexpr float CONVERGENCE_HIT_LINGER = 0.15f;
     constexpr float CONVERGENCE_PROJECTILE_TIMEOUT = 3.0f;
+    constexpr float ARMED_CHECK_INTERVAL = 0.5f;
 
     // How recent an effect apply has to be to count as landing during the cast itself
     constexpr float SYNC_APPLY_WINDOW = 0.05f;
@@ -45,8 +46,10 @@ namespace
 
     RE::MagicItem* g_convergedMagic{ nullptr };
     bool g_armedForNextCast{ false };
-    std::chrono::steady_clock::time_point g_convergenceStartedAt{};
-    std::chrono::steady_clock::time_point g_convergenceHitAt{};
+    float g_convergenceElapsed{ 0.0f };
+    bool g_convergenceHitReceived{ false };
+    float g_convergenceHitElapsed{ 0.0f };
+    float g_armedCheckAccum{ 0.0f };
 
     const RE::EffectSetting* g_lastAppliedEffect{ nullptr };
     std::chrono::steady_clock::time_point g_lastAppliedAt{};
@@ -110,7 +113,6 @@ namespace
 
     [[nodiscard]] RE::MagicItem* ActiveDualCastSpell(RE::Actor* a_actor)
     {
-        if (!IsDualCasting(a_actor)) return nullptr;
         for (const auto src : { RE::MagicSystem::CastingSource::kLeftHand, RE::MagicSystem::CastingSource::kRightHand }) {
             if (auto* caster = a_actor->GetMagicCaster(src); caster && caster->GetIsDualCasting() && caster->currentSpell) {
                 return caster->currentSpell;
@@ -140,7 +142,7 @@ namespace
         if (!a_magic || a_magic->GetSpellType() != RE::MagicSystem::SpellType::kSpell) {
             return false;
         }
-        const bool live = ActiveDualCastSpell(a_caster) == a_magic;
+        const bool live = IsDualCasting(a_caster) && ActiveDualCastSpell(a_caster) == a_magic;
         const bool latched = g_latchedDualCastSpell == a_magic;
         if (latched) {
             g_latchedDualCastSpell = nullptr;
@@ -161,18 +163,25 @@ namespace
 
     void ClearConvergence(RE::Actor* a_player, const char* a_why)
     {
-        const bool hadState = g_convergedMagic != nullptr || g_armedForNextCast ||
-                              g_convergenceStartedAt != std::chrono::steady_clock::time_point{};
+        const bool hadState =
+            g_convergedMagic != nullptr || g_armedForNextCast || g_convergenceElapsed > 0.0f || g_convergenceHitReceived;
         g_convergedMagic = nullptr;
         g_armedForNextCast = false;
-        g_convergenceStartedAt = {};
-        g_convergenceHitAt = {};
+        g_convergenceElapsed = 0.0f;
+        g_convergenceHitReceived = false;
+        g_convergenceHitElapsed = 0.0f;
+        g_armedCheckAccum = 0.0f;
 
+        bool dispelled = false;
         if (a_player && g_forms.convergenceSpell && Hub::HasActiveEffectFrom(a_player, g_forms.convergenceSpell)) {
             Hub::DispelEffectsFrom(a_player, g_forms.convergenceSpell);
+            dispelled = true;
             logger::debug("power: Aetherial Convergence marker dispelled ({})", a_why);
         } else if (hadState) {
             logger::debug("power: Aetherial Convergence state cleared ({})", a_why);
+        }
+        if (dispelled || hadState) {
+            Hub::MarkHudDirty();
         }
     }
 
@@ -226,8 +235,10 @@ namespace
             }
             g_convergedMagic = a_magic;
             g_armedForNextCast = a_armNextCast;
-            g_convergenceStartedAt = now;
-            g_convergenceHitAt = {};
+            g_convergenceElapsed = 0.0f;
+            g_convergenceHitReceived = false;
+            g_convergenceHitElapsed = 0.0f;
+            g_armedCheckAccum = 0.0f;
         } else {
             ClearConvergence(a_altmer, "applied synchronously");
         }
@@ -294,8 +305,10 @@ namespace Racials::Altmer
         g_reachedMaxAt = {};
         g_convergedMagic = nullptr;
         g_armedForNextCast = false;
-        g_convergenceStartedAt = {};
-        g_convergenceHitAt = {};
+        g_convergenceElapsed = 0.0f;
+        g_convergenceHitReceived = false;
+        g_convergenceHitElapsed = 0.0f;
+        g_armedCheckAccum = 0.0f;
         g_lastAppliedEffect = nullptr;
         g_lastAppliedAt = {};
         g_latchedDualCastSpell = nullptr;
@@ -306,7 +319,7 @@ namespace Racials::Altmer
         }
     }
 
-    void OnTick(RE::Actor* a_player)
+    void OnTick(RE::Actor* a_player, float a_delta)
     {
         if (!a_player) return;
         if (g_checkSavedResonance && a_player->Is3DLoaded()) {
@@ -334,28 +347,28 @@ namespace Racials::Altmer
         }
         if (!g_convergedMagic && !g_armedForNextCast) return;
 
-        if (!Hub::HasActiveEffectFrom(a_player, g_forms.convergenceSpell)) {
-            g_convergedMagic = nullptr;
-            g_armedForNextCast = false;
-            g_convergenceStartedAt = {};
-            g_convergenceHitAt = {};
+        if (g_armedForNextCast) {
+            g_armedCheckAccum += a_delta;
+            if (g_armedCheckAccum >= ARMED_CHECK_INTERVAL) {
+                g_armedCheckAccum = 0.0f;
+                if (!Hub::HasActiveEffectFrom(a_player, g_forms.convergenceSpell)) {
+                    ClearConvergence(a_player, "armed window expired");
+                }
+            }
             return;
         }
 
-        const auto now = std::chrono::steady_clock::now();
-        if (g_convergenceHitAt != std::chrono::steady_clock::time_point{}) {
-            const float sinceHit = std::chrono::duration<float>(now - g_convergenceHitAt).count();
-            if (sinceHit >= CONVERGENCE_HIT_LINGER) {
+        if (g_convergenceHitReceived) {
+            g_convergenceHitElapsed += a_delta;
+            if (g_convergenceHitElapsed >= CONVERGENCE_HIT_LINGER) {
                 ClearConvergence(a_player, "projectile landed");
             }
             return;
         }
 
-        if (!g_armedForNextCast && g_convergenceStartedAt != std::chrono::steady_clock::time_point{}) {
-            const float elapsed = std::chrono::duration<float>(now - g_convergenceStartedAt).count();
-            if (elapsed >= CONVERGENCE_PROJECTILE_TIMEOUT) {
-                ClearConvergence(a_player, "projectile carry-over timed out");
-            }
+        g_convergenceElapsed += a_delta;
+        if (g_convergenceElapsed >= CONVERGENCE_PROJECTILE_TIMEOUT) {
+            ClearConvergence(a_player, "projectile carry-over timed out");
         }
     }
 
@@ -412,18 +425,18 @@ namespace Racials::Altmer
                 ClearConvergence(a_cast.caster, "consumed by armed synchronous cast");
             } else {
                 g_convergedMagic = a_cast.magic;
-                g_convergenceStartedAt = std::chrono::steady_clock::now();
-                g_convergenceHitAt = {};
+                g_convergenceElapsed = 0.0f;
+                g_convergenceHitReceived = false;
+                g_convergenceHitElapsed = 0.0f;
+                g_armedCheckAccum = 0.0f;
             }
             BuildResonance(a_cast.caster, "spell cast after armed Convergence");
             return;
         }
 
         // Drop an old projectile marker once you cast something else, unless it's just the same cast echoing within the gap
-        const auto now = std::chrono::steady_clock::now();
-        const float sinceConvStart = std::chrono::duration<float>(now - g_convergenceStartedAt).count();
-        if (g_convergedMagic && (g_convergenceHitAt != std::chrono::steady_clock::time_point{} ||
-                                 g_convergedMagic != a_cast.magic || sinceConvStart >= RESONANCE_DEDUP_GAP)) {
+        if (g_convergedMagic &&
+            (g_convergenceHitReceived || g_convergedMagic != a_cast.magic || g_convergenceElapsed >= RESONANCE_DEDUP_GAP)) {
             ClearConvergence(a_cast.caster, "superseded by next cast");
         }
 
@@ -456,9 +469,9 @@ namespace Racials::Altmer
         g_lastAppliedEffect = a_apply.effect;
         g_lastAppliedAt = now;
 
-        if (g_convergedMagic && g_convergenceHitAt == std::chrono::steady_clock::time_point{} &&
-            MagicHasEffect(g_convergedMagic, a_apply.effect)) {
-            g_convergenceHitAt = now;
+        if (g_convergedMagic && !g_convergenceHitReceived && MagicHasEffect(g_convergedMagic, a_apply.effect)) {
+            g_convergenceHitReceived = true;
+            g_convergenceHitElapsed = 0.0f;
         }
     }
 

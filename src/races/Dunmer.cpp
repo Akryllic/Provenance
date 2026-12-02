@@ -50,8 +50,9 @@ namespace
     std::int32_t g_pyreTier{ 0 };
 
     RE::MagicItem* g_carryMagic{ nullptr };
-    std::chrono::steady_clock::time_point g_carryStartedAt{};
-    std::chrono::steady_clock::time_point g_carryHitAt{};
+    float g_carryElapsed{ 0.0f };
+    bool g_carryHitReceived{ false };
+    float g_carryHitElapsed{ 0.0f };
 
     struct OwnCastGuard
     {
@@ -158,11 +159,11 @@ namespace
 
     void ClearCarry(RE::Actor* a_player, const char* a_why)
     {
-        const bool hadState =
-            g_carryMagic != nullptr || g_carryStartedAt != std::chrono::steady_clock::time_point{};
+        const bool hadState = g_carryMagic != nullptr || g_carryElapsed > 0.0f || g_carryHitReceived;
         g_carryMagic = nullptr;
-        g_carryStartedAt = {};
-        g_carryHitAt = {};
+        g_carryElapsed = 0.0f;
+        g_carryHitReceived = false;
+        g_carryHitElapsed = 0.0f;
 
         bool dispelled = false;
         if (a_player) {
@@ -183,10 +184,14 @@ namespace
 
     void ClearAshBrand(RE::Actor* a_player, const char* a_why)
     {
+        const bool hadTier = g_ashBrandTier > 0;
         g_ashBrandTier = 0;
         if (a_player && g_forms.ashBrandBuffSpell && Hub::HasActiveEffectFrom(a_player, g_forms.ashBrandBuffSpell)) {
             Hub::DispelEffectsFrom(a_player, g_forms.ashBrandBuffSpell);
             logger::debug("power: Ash-Brand buff dispelled ({})", a_why);
+            Hub::MarkHudDirty();
+        } else if (hadTier) {
+            Hub::MarkHudDirty();
         }
     }
 
@@ -208,7 +213,6 @@ namespace
     void IgniteAshBrand(RE::Actor* a_dunmer, std::int32_t a_stacks, RE::MagicItem* a_magic)
     {
         const std::int32_t tier = std::clamp(a_stacks, 1, DUNMER_MAX_STACKS);
-        const auto now = std::chrono::steady_clock::now();
 
         Hub::SetStacks(a_dunmer, g_cinderEdgeAV, 0, DUNMER_MAX_STACKS, "Cinder-Edge",
                        "consumed by Fire or Illusion cast");
@@ -220,8 +224,9 @@ namespace
                 OwnCastGuard guard;
                 Hub::CastOn(carrySpell, a_dunmer, a_dunmer);
                 g_carryMagic = a_magic;
-                g_carryStartedAt = now;
-                g_carryHitAt = {};
+                g_carryElapsed = 0.0f;
+                g_carryHitReceived = false;
+                g_carryHitElapsed = 0.0f;
             }
         } else {
             ClearCarry(a_dunmer, "applied synchronously");
@@ -234,6 +239,7 @@ namespace
             g_ashBrandTier = tier;
             OwnCastGuard guard;
             Hub::CastOn(g_forms.ashBrandBuffSpell, a_dunmer, a_dunmer);
+            Hub::MarkHudDirty();
         }
 
         Notify::Show(ASH_BRAND_MESSAGE);
@@ -343,8 +349,9 @@ namespace Racials::Dunmer
         g_pyreUsedThisFight = false;
         g_pyreTier = 0;
         g_carryMagic = nullptr;
-        g_carryStartedAt = {};
-        g_carryHitAt = {};
+        g_carryElapsed = 0.0f;
+        g_carryHitReceived = false;
+        g_carryHitElapsed = 0.0f;
 
         if (auto* player = Hub::Player()) {
             ClearAshBrand(player, "loaded game");
@@ -357,9 +364,14 @@ namespace Racials::Dunmer
         }
     }
 
-    void OnTick(RE::Actor* a_player)
+    bool HasRacialPerk(RE::Actor* a_actor)
     {
-        if (!a_player) return;
+        return Hub::HasPerk(a_actor, g_forms.perk);
+    }
+
+    void OnTick(RE::Actor* a_player, float a_delta)
+    {
+        if (!a_player || (!g_checkOrphanedBuffs && !g_carryMagic)) return;
 
         if (g_checkOrphanedBuffs) {
             g_checkOrphanedBuffs = false;
@@ -377,37 +389,18 @@ namespace Racials::Dunmer
             }
         }
 
-        if (g_ashBrandTier > 0 && g_forms.ashBrandBuffSpell &&
-            !Hub::HasActiveEffectFrom(a_player, g_forms.ashBrandBuffSpell)) {
-            g_ashBrandTier = 0;
-        }
-
         if (!g_carryMagic) return;
 
-        bool anyCarry = false;
-        for (auto* spell : g_forms.carrySpells) {
-            if (spell && Hub::HasActiveEffectFrom(a_player, spell)) {
-                anyCarry = true;
-                break;
-            }
-        }
-        if (!anyCarry) {
-            g_carryMagic = nullptr;
-            g_carryStartedAt = {};
-            g_carryHitAt = {};
-            return;
-        }
-
-        const auto now = std::chrono::steady_clock::now();
-        if (g_carryHitAt != std::chrono::steady_clock::time_point{}) {
-            if (std::chrono::duration<float>(now - g_carryHitAt).count() >= CARRY_HIT_LINGER) {
+        g_carryElapsed += a_delta;
+        if (g_carryHitReceived) {
+            g_carryHitElapsed += a_delta;
+            if (g_carryHitElapsed >= CARRY_HIT_LINGER) {
                 ClearCarry(a_player, "projectile landed");
             }
             return;
         }
 
-        if (g_carryStartedAt != std::chrono::steady_clock::time_point{} &&
-            std::chrono::duration<float>(now - g_carryStartedAt).count() >= CARRY_PROJECTILE_TIMEOUT) {
+        if (g_carryElapsed >= CARRY_PROJECTILE_TIMEOUT) {
             ClearCarry(a_player, "projectile carry-over timed out");
         }
     }
@@ -485,6 +478,7 @@ namespace Racials::Dunmer
             OwnCastGuard guard;
             Hub::CastOn(next, a_player, a_player);
         }
+        Hub::MarkHudDirty();
         Notify::Show(PYRE_RENEWED_MESSAGE);
         logger::debug("power: Veloth's Pyre fed by a kill, now tier {} of {}", g_pyreTier, PYRE_MAX_TIER);
     }
@@ -495,10 +489,7 @@ namespace Racials::Dunmer
         if (IsOwnMagic(a_cast.magic) || !IsFireOrIllusionCast(a_cast.magic)) return;
         if (!Hub::HasPerk(a_cast.caster, g_forms.perk)) return;
 
-        const auto now = std::chrono::steady_clock::now();
-        const float sinceCarryStart = std::chrono::duration<float>(now - g_carryStartedAt).count();
-        if (g_carryMagic && (g_carryHitAt != std::chrono::steady_clock::time_point{} ||
-                             g_carryMagic != a_cast.magic || sinceCarryStart >= CINDER_DEDUP_GAP)) {
+        if (g_carryMagic && (g_carryHitReceived || g_carryMagic != a_cast.magic || g_carryElapsed >= CINDER_DEDUP_GAP)) {
             ClearCarry(a_cast.caster, "superseded by next Fire or Illusion cast");
         }
 
@@ -511,11 +502,12 @@ namespace Racials::Dunmer
     void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply)
     {
         if (g_castingOwnSpell || !a_apply.casterIsPlayer || !a_apply.effect) return;
-        if (!g_carryMagic || g_carryHitAt != std::chrono::steady_clock::time_point{}) return;
+        if (!g_carryMagic || g_carryHitReceived) return;
         if (!Hub::HasPerk(a_apply.caster, g_forms.perk)) return;
 
         if (MagicHasEffect(g_carryMagic, a_apply.effect)) {
-            g_carryHitAt = std::chrono::steady_clock::now();
+            g_carryHitReceived = true;
+            g_carryHitElapsed = 0.0f;
         }
     }
 

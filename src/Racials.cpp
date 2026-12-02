@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <string>
 #include <vector>
 
@@ -56,7 +57,41 @@ namespace
     // Latched false once all eight house-decay counters hit zero so idle frames skip eight actor value reads
     bool g_hasDecayingStacks{ false };
     bool g_postLoadStackSync{ false };
+    bool g_decayCheckNeeded{ false };
+    bool g_wasInCombat{ false };
+    bool g_inMainMenu{ false };
+    bool g_loading{ false };
+    bool g_hudActive{ false };
+    std::atomic<bool> g_hudDirty{ true };
     std::size_t g_lastHudRace{ 0 };
+
+    struct PlayerRaceFlags
+    {
+        bool nord{ false };
+        bool argonian{ false };
+        bool dunmer{ false };
+    };
+
+    RE::TESRace* g_lastPlayerRace{ nullptr };
+    PlayerRaceFlags g_playerFlags{};
+    bool g_playerFlagsDirty{ true };
+
+    [[nodiscard]] bool AnyDecayingStacks(RE::Actor* a_player)
+    {
+        return Racials::Nord::HasDecayingStacks(a_player) || Racials::Argonian::HasDecayingStacks(a_player) ||
+               Racials::Altmer::HasDecayingStacks(a_player) || Racials::Dunmer::HasDecayingStacks(a_player) ||
+               Racials::Imperial::HasDecayingStacks(a_player) || Racials::Khajiit::HasDecayingStacks(a_player) ||
+               Racials::Orsimer::HasDecayingStacks(a_player) || Racials::Bosmer::HasDecayingStacks(a_player);
+    }
+
+    void RefreshPlayerRaceState(RE::Actor* a_player)
+    {
+        g_lastPlayerRace = a_player->GetRace();
+        g_playerFlags.nord = Racials::Nord::HasRacialPerk(a_player);
+        g_playerFlags.argonian = Racials::Argonian::HasRacialPerk(a_player);
+        g_playerFlags.dunmer = Racials::Dunmer::HasRacialPerk(a_player);
+        g_playerFlagsDirty = false;
+    }
 
     // Stops at the first effect a_fn returns true for
     template <class Fn>
@@ -75,79 +110,82 @@ namespace
         }
     }
 
-    [[nodiscard]] std::string ShoutName(RE::HighProcessData* a_high)
-    {
-        if (!a_high || !a_high->currentShout) return "<none>";
-        const auto* name = a_high->currentShout->GetName();
-        return (name && *name) ? name : "<unnamed>";
-    }
-
-    // What the SHOU record says this word costs, to compare against what the engine is holding
-    [[nodiscard]] float RecordRecoveryTime(RE::HighProcessData* a_high)
-    {
-        if (!a_high || !a_high->currentShout) return 0.0f;
-        const auto word = static_cast<std::int32_t>(a_high->currentShoutVariation);
-        if (word < 0 || word >= RE::TESShout::VariationIDs::kTotal) return 0.0f;
-        return a_high->currentShout->variations[word].recoveryTime;
-    }
-
     // Stacks fall on a tick, because the player almost never fires a combat event
-    void TickDecay(float a_delta)
+    void TickDecay(float a_delta, RE::Actor* a_player)
     {
-        if (!g_ready) return;
-
-        auto* player = Hub::Player();
-        if (!player) return;
-
         Racials::Sinks::TryAttachDodgeSink();
-        Racials::Nord::OnTick(player);
-        Racials::Altmer::OnTick(player);
-        Racials::Dunmer::OnTick(player);
-        Racials::Breton::OnTick(player);
+        Racials::Redguard::TryInitialLoadSync(a_player);
 
         // One-shot re-check once 3D settles so saved AVG stacks loaded after kPostLoadGame still decay
-        if (g_postLoadStackSync && player->Is3DLoaded()) {
+        if (g_postLoadStackSync && a_player->Is3DLoaded()) {
             g_postLoadStackSync = false;
             g_hasDecayingStacks = true;
+            g_decayCheckNeeded = true;
+            g_playerFlagsDirty = true;
+            Hub::MarkHudDirty();
         }
 
-        if (player->IsInCombat()) {
+        if (auto* curRace = a_player->GetRace(); g_playerFlagsDirty || curRace != g_lastPlayerRace) {
+            RefreshPlayerRaceState(a_player);
+            Racials::Redguard::RefreshOnStateChange(a_player);
+            Hub::MarkHudDirty();
+        }
+
+        if (g_playerFlags.nord) {
+            Racials::Nord::OnTick(a_player);
+        }
+        Racials::Altmer::OnTick(a_player, a_delta);
+        Racials::Dunmer::OnTick(a_player, a_delta);
+        Racials::Breton::OnTick(a_player, a_delta);
+
+        const bool inCombat = a_player->IsInCombat();
+        if (inCombat != g_wasInCombat) {
+            g_wasInCombat = inCombat;
+            Hub::MarkHudDirty();
+            if (!inCombat && g_hasDecayingStacks) {
+                g_decayCheckNeeded = true;
+            }
+        }
+
+        if (inCombat) {
             g_outOfCombatFor = 0.0f;
             g_decayAccum = 0.0f;
             g_peaceFor = 0.0f;
             g_peaceSettled = false;
-            Racials::Nord::OnCombatTick(player);
-            Racials::Argonian::OnCombatTick(player);
-            Racials::Dunmer::OnCombatTick(player);
+            if (g_playerFlags.nord) Racials::Nord::OnCombatTick(a_player);
+            if (g_playerFlags.argonian) Racials::Argonian::OnCombatTick(a_player);
+            if (g_playerFlags.dunmer) Racials::Dunmer::OnCombatTick(a_player);
             return;
         }
 
         if (!g_peaceSettled) {
             const bool firstPeaceFrame = g_peaceFor == 0.0f;
             g_peaceFor += a_delta;
-            Racials::Nord::OnOutOfCombatTick(player, g_peaceFor);
-            Racials::Argonian::OnOutOfCombatTick(player, g_peaceFor);
-            Racials::Dunmer::OnOutOfCombatTick(player, g_peaceFor);
-            Racials::Orsimer::OnOutOfCombatTick(player, firstPeaceFrame);
+            Racials::Nord::OnOutOfCombatTick(a_player, g_peaceFor);
+            Racials::Argonian::OnOutOfCombatTick(a_player, g_peaceFor);
+            Racials::Dunmer::OnOutOfCombatTick(a_player, g_peaceFor);
+            Racials::Orsimer::OnOutOfCombatTick(a_player, firstPeaceFrame);
             if (g_peaceFor >= Hub::FIGHT_REARM_DELAY) {
                 g_peaceSettled = true;
             }
         }
 
         if (!g_hasDecayingStacks) {
-            g_outOfCombatFor = 0.0f;
-            g_decayAccum = 0.0f;
+            if (g_outOfCombatFor != 0.0f || g_decayAccum != 0.0f) {
+                g_outOfCombatFor = 0.0f;
+                g_decayAccum = 0.0f;
+            }
             return;
         }
 
-        if (!Racials::Nord::HasDecayingStacks(player) && !Racials::Argonian::HasDecayingStacks(player) &&
-            !Racials::Altmer::HasDecayingStacks(player) && !Racials::Dunmer::HasDecayingStacks(player) &&
-            !Racials::Imperial::HasDecayingStacks(player) && !Racials::Khajiit::HasDecayingStacks(player) &&
-            !Racials::Orsimer::HasDecayingStacks(player) && !Racials::Bosmer::HasDecayingStacks(player)) {
-            g_hasDecayingStacks = false;
-            g_outOfCombatFor = 0.0f;
-            g_decayAccum = 0.0f;
-            return;
+        if (g_decayCheckNeeded) {
+            g_decayCheckNeeded = false;
+            if (!AnyDecayingStacks(a_player)) {
+                g_hasDecayingStacks = false;
+                g_outOfCombatFor = 0.0f;
+                g_decayAccum = 0.0f;
+                return;
+            }
         }
 
         g_outOfCombatFor += a_delta;
@@ -157,14 +195,20 @@ namespace
         if (g_decayAccum < Hub::DECAY_INTERVAL) return;
         g_decayAccum = 0.0f;
 
-        Racials::Nord::DecayStep(player);
-        Racials::Argonian::DecayStep(player);
-        Racials::Altmer::DecayStep(player);
-        Racials::Dunmer::DecayStep(player);
-        Racials::Imperial::DecayStep(player);
-        Racials::Khajiit::DecayStep(player);
-        Racials::Orsimer::DecayStep(player);
-        Racials::Bosmer::DecayStep(player);
+        Racials::Nord::DecayStep(a_player);
+        Racials::Argonian::DecayStep(a_player);
+        Racials::Altmer::DecayStep(a_player);
+        Racials::Dunmer::DecayStep(a_player);
+        Racials::Imperial::DecayStep(a_player);
+        Racials::Khajiit::DecayStep(a_player);
+        Racials::Orsimer::DecayStep(a_player);
+        Racials::Bosmer::DecayStep(a_player);
+
+        if (!AnyDecayingStacks(a_player)) {
+            g_hasDecayingStacks = false;
+            g_outOfCombatFor = 0.0f;
+            g_decayAccum = 0.0f;
+        }
     }
 
     // The player only ever holds one race's counter, so try the last matched race first before scanning the rest
@@ -209,17 +253,29 @@ namespace
         return r;
     }
 
-    void TickHud(float a_delta)
+    void TickHud(float a_delta, RE::Actor* a_player)
     {
-        g_hudAccum += a_delta;
-        if (g_hudAccum < HUD_INTERVAL) return;
+        if (!Hud::Enabled()) {
+            g_hudAccum = 0.0f;
+            g_hudActive = false;
+            return;
+        }
+
+        const bool dirty = g_hudDirty.exchange(false, std::memory_order_acq_rel);
+        if (!dirty && !g_hudActive) {
+            g_hudAccum = 0.0f;
+            return;
+        }
+
+        if (!dirty) {
+            g_hudAccum += a_delta;
+            if (g_hudAccum < HUD_INTERVAL) return;
+        }
         g_hudAccum = 0.0f;
 
-        auto* player = Hub::Player();
-        if (g_ready && player) {
-            Racials::Redguard::SyncDodgeCost(player);
-        }
-        Hud::Publish(g_ready && player ? ReadHud(player) : Hud::Reading{});
+        const auto reading = ReadHud(a_player);
+        Hud::Publish(reading);
+        g_hudActive = reading.inCombat || reading.value > 0 || reading.lit || reading.crisis || reading.ticking;
     }
 
     // Main update call site (NoahBoddie/poison-aid/src/Hooks.h:545-548, Styyx1/STweaks-Rewrite/src/hooks.h:81)
@@ -228,9 +284,13 @@ namespace
         static void thunk()
         {
             func();
+            if (!g_ready || g_inMainMenu || g_loading) return;
+            auto* player = Hub::Player();
+            if (!player) return;
+
             const float delta = RE::GetSecondsSinceLastFrame();
-            TickDecay(delta);
-            TickHud(delta);
+            TickDecay(delta, player);
+            TickHud(delta, player);
         }
 
         static inline REL::Relocation<decltype(thunk)> func;
@@ -256,6 +316,11 @@ namespace Racials::Internal
     bool IsAvgInstalled()
     {
         return g_avgInstalled;
+    }
+
+    bool IsAvgReady()
+    {
+        return g_avgReady;
     }
 
     RE::Actor* Player()
@@ -451,8 +516,14 @@ namespace Racials::Internal
                           a_why);
             return;
         }
-        if (after > 0 && a_actor == Player()) {
-            g_hasDecayingStacks = true;
+        if (a_actor == Player()) {
+            MarkHudDirty();
+            if (after > 0) {
+                g_hasDecayingStacks = true;
+                g_decayCheckNeeded = false;
+            } else {
+                g_decayCheckNeeded = true;
+            }
         }
         logger::debug("stack: {} {} {} -> {}, {}", Who(a_actor), a_counter, before, after, a_why);
     }
@@ -468,6 +539,30 @@ namespace Racials::Internal
     {
         g_peaceFor = 0.0f;
         g_peaceSettled = false;
+        MarkHudDirty();
+    }
+
+    void MarkHudDirty()
+    {
+        g_hudDirty.store(true, std::memory_order_release);
+    }
+
+    void OnPlayerStateMenuClosed()
+    {
+        g_playerFlagsDirty = true;
+        MarkHudDirty();
+        if (auto* player = Player()) {
+            Racials::Redguard::RefreshOnStateChange(player);
+        }
+    }
+
+    void SetMainMenuOpen(bool a_open)
+    {
+        g_inMainMenu = a_open;
+        if (a_open) {
+            g_hudActive = false;
+            Hud::Clear();
+        }
     }
 }
 
@@ -543,16 +638,33 @@ namespace Racials
                      oathForgedOk || greenPactOk;
     }
 
+    void OnPreLoadGame()
+    {
+        g_loading = true;
+        g_hudActive = false;
+        g_lastPlayerRace = nullptr;
+        g_playerFlagsDirty = true;
+        Hud::Clear();
+    }
+
     void OnGameLoaded()
     {
+        g_loading = false;
+        g_inMainMenu = false;
         g_outOfCombatFor = 0.0f;
         g_decayAccum = 0.0f;
         g_peaceFor = 0.0f;
         g_peaceSettled = false;
         g_hasDecayingStacks = true;
         g_postLoadStackSync = true;
+        g_decayCheckNeeded = true;
+        g_wasInCombat = false;
         g_hudAccum = 0.0f;
+        g_hudActive = false;
+        g_hudDirty.store(true, std::memory_order_release);
         g_lastHudRace = 0;
+        g_lastPlayerRace = nullptr;
+        g_playerFlagsDirty = true;
         Hud::Clear();
 
         Sinks::OnGameLoaded();
@@ -603,127 +715,5 @@ namespace Racials
         MainUpdateHook::func = SKSE::GetTrampoline().write_call<5>(site, MainUpdateHook::thunk);
         logger::info("Racials: stack decay hooked onto the main update{}.",
                      chained ? ", behind another plugin's hook" : "");
-    }
-
-    Snapshot GetSnapshot()
-    {
-        Snapshot s;
-        s.ready = g_ready;
-        s.avgReady = g_avgReady;
-        s.hitLogRemaining = Sinks::HitLogRemaining();
-        s.animTagLogRemaining = Sinks::AnimTagLogRemaining();
-
-        auto* player = Hub::Player();
-        Nord::FillSnapshot(player, s);
-        Argonian::FillSnapshot(player, s);
-        Altmer::FillSnapshot(player, s);
-        Dunmer::FillSnapshot(player, s);
-        Imperial::FillSnapshot(player, s);
-        Khajiit::FillSnapshot(player, s);
-        Breton::FillSnapshot(player, s);
-        Orsimer::FillSnapshot(player, s);
-        Redguard::FillSnapshot(player, s);
-        Bosmer::FillSnapshot(player, s);
-
-        if (auto* high = Hub::VoiceBlock(player)) {
-            s.voiceBlockFound = true;
-            s.voiceState = static_cast<std::int32_t>(high->voiceState.underlying());
-            s.shoutWord = static_cast<std::int32_t>(high->currentShoutVariation);
-            s.voiceElapsed = high->voiceTimeElapsed;
-            s.voiceRecovery = high->voiceRecoveryTime;
-            s.shoutWordRecovery = RecordRecoveryTime(high);
-            s.shoutName = ShoutName(high);
-        }
-        return s;
-    }
-
-    bool ShehaiActive()
-    {
-        return Redguard::ShehaiActive();
-    }
-
-    bool PrecisionDriving()
-    {
-        return Orsimer::PrecisionDriving();
-    }
-
-    float BloodthirstDamageShare()
-    {
-        return Orsimer::BloodthirstDamageShare();
-    }
-
-    ShehaiTuning& Shehai()
-    {
-        return Redguard::Shehai();
-    }
-
-    void LoadShehaiTuning()
-    {
-        Redguard::LoadShehaiTuning();
-    }
-
-    void ClearBosmerOathPenalty()
-    {
-        Bosmer::ClearOathPenalty();
-    }
-
-    void DebugSetOrcStacks(std::int32_t a_value)
-    {
-        Orsimer::DebugSetStacks(a_value);
-    }
-
-    void DebugSetBosmerStacks(std::int32_t a_value)
-    {
-        Bosmer::DebugSetStacks(a_value);
-    }
-
-    void DebugSetMettleStacks(std::int32_t a_value)
-    {
-        Nord::DebugSetStacks(a_value);
-    }
-
-    void DebugSetHistSapStacks(std::int32_t a_value)
-    {
-        Argonian::DebugSetStacks(a_value);
-    }
-
-    void DebugSetResonanceStacks(std::int32_t a_value)
-    {
-        Altmer::DebugSetStacks(a_value);
-    }
-
-    void DebugSetCinderEdgeStacks(std::int32_t a_value)
-    {
-        Dunmer::DebugSetStacks(a_value);
-    }
-
-    void DebugSetLegionStacks(std::int32_t a_value)
-    {
-        Imperial::DebugSetStacks(a_value);
-    }
-
-    void DebugSetLunarRhythmStacks(std::int32_t a_value)
-    {
-        Khajiit::DebugSetStacks(a_value);
-    }
-
-    void DebugSetRiposteStacks(std::int32_t a_value)
-    {
-        Breton::DebugSetStacks(a_value);
-    }
-
-    std::int32_t MettleStacks()
-    {
-        return Nord::Stacks(Hub::Player());
-    }
-
-    void StartHitLog(std::int32_t a_hits)
-    {
-        Sinks::StartHitLog(a_hits);
-    }
-
-    void StartAnimTagLog(std::int32_t a_tags)
-    {
-        Sinks::StartAnimTagLog(a_tags);
     }
 }

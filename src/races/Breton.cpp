@@ -74,7 +74,6 @@ namespace
     float g_carryRemaining{ 0.0f };
 
     std::chrono::steady_clock::time_point g_lastGain{};
-    std::chrono::steady_clock::time_point g_lastTickAt{};
 
     std::mt19937 g_rng{ std::random_device{}() };
 
@@ -220,6 +219,7 @@ namespace
         if (before < BRETON_MAX_STACKS) {
             Hub::SetStacks(a_breton, g_riposteAV, before + 1, BRETON_MAX_STACKS, "Direnni Riposte", a_why);
         } else {
+            Hub::MarkHudDirty();
             logger::debug("stack: {} Direnni Riposte refreshed at {}, {}", Hub::Who(a_breton), before, a_why);
         }
     }
@@ -442,7 +442,6 @@ namespace Racials::Breton
         g_stackRemaining = 0.0f;
         g_carryRemaining = 0.0f;
         g_lastGain = {};
-        g_lastTickAt = {};
 
         {
             std::scoped_lock lock(g_silenceMutex);
@@ -455,27 +454,21 @@ namespace Racials::Breton
         }
     }
 
-    void OnTick(RE::Actor* a_player)
+    void OnTick(RE::Actor* a_player, float a_delta)
     {
         if (!a_player) return;
 
         const bool checkSaved = g_checkSavedRiposte && a_player->Is3DLoaded();
         if (!g_checkOrphanedCarry && !checkSaved && !g_carryActive && !g_stackTimerArmed &&
             !g_anySilenced.load(std::memory_order_acquire)) {
-            g_lastTickAt = {};
             return;
         }
-
-        const auto now = std::chrono::steady_clock::now();
-        float dt = 0.0f;
-        if (g_lastTickAt != std::chrono::steady_clock::time_point{}) {
-            dt = std::clamp(std::chrono::duration<float>(now - g_lastTickAt).count(), 0.0f, MAX_TICK_DT);
-        }
-        g_lastTickAt = now;
 
         if (auto* ui = RE::UI::GetSingleton(); ui && ui->GameIsPaused()) {
             return;
         }
+
+        const float dt = std::clamp(a_delta, 0.0f, MAX_TICK_DT);
 
         if (g_checkOrphanedCarry) {
             g_checkOrphanedCarry = false;
@@ -505,13 +498,6 @@ namespace Racials::Breton
         }
 
         if (!g_stackTimerArmed || g_riposteAV == RE::ActorValue::kNone) return;
-
-        const auto stacks = Hub::GetStacks(a_player, g_riposteAV);
-        if (stacks <= 0) {
-            g_stackRemaining = 0.0f;
-            g_stackTimerArmed = false;
-            return;
-        }
 
         g_stackRemaining -= dt;
         if (g_stackRemaining <= 0.0f) {
@@ -631,6 +617,7 @@ namespace Racials::Breton
             }
             Hub::SetStacks(player, g_riposteAV, a_value, BRETON_MAX_STACKS, "Direnni Riposte",
                            "set from the Debug page");
+            Hub::MarkHudDirty();
         }
     }
 }

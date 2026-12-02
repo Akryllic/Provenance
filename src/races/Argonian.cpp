@@ -185,7 +185,7 @@ namespace
     // Once a fight below 30% health, checked from the tick and from hits taken
     void TryArgonianCrisis(RE::Actor* a_player)
     {
-        if (g_crisisUsedThisFight || !g_forms.crisisPurge || !a_player->IsInCombat()) return;
+        if (g_crisisUsedThisFight || !g_forms.crisisPurge) return;
         if (Hub::GetActorValuePercentage(a_player, RE::ActorValue::kHealth) >= ARGONIAN_CRISIS_HEALTH) return;
 
         // Perk check last, this runs every frame of a fight
@@ -240,6 +240,11 @@ namespace Racials::Argonian
         g_castingOwnSpell = false;
         g_lastSurgeGain = {};
         g_reachedMaxAt = {};
+    }
+
+    bool HasRacialPerk(RE::Actor* a_actor)
+    {
+        return Hub::HasPerk(a_actor, g_forms.perk);
     }
 
     void OnCombatTick(RE::Actor* a_player)
@@ -322,7 +327,7 @@ namespace Racials::Argonian
 
     void OnHitTaken(const Internal::IncomingHitContext& a_hit)
     {
-        if (a_hit.isPlayer) {
+        if (a_hit.isPlayer && a_hit.victim && a_hit.victim->IsInCombat()) {
             TryArgonianCrisis(a_hit.victim);
         }
     }
