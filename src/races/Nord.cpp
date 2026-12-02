@@ -1,0 +1,270 @@
+#include "PCH.h"
+#include "RacialsInternal.h"
+
+#include <chrono>
+
+#include "Menu.h"
+#include "Notify.h"
+
+namespace
+{
+    namespace Hub = Racials::Internal;
+
+    constexpr std::int32_t NORD_MAX_STACKS = 5;
+    constexpr float NORD_CRISIS_HEALTH = 0.30f;
+
+    // A swing that strikes several actors sends a hit for each, and it is still one attack
+    constexpr float METTLE_SWING_GAP = 0.25f;
+
+    constexpr const char* THUUM_MESSAGE = "Kyne returns your breath.";
+    constexpr const char* CRISIS_MESSAGE = "The ancestral heroes of Sovngarde revitalise you!";
+
+    struct Forms
+    {
+        RE::BGSPerk* perk{ nullptr };
+        RE::SpellItem* crisis{ nullptr };
+        RE::SpellItem* thuumRekindled{ nullptr };
+    };
+
+    Forms g_forms;
+
+    // Resolved on its own, so a TOML without the Mettle entry leaves the other counters working
+    RE::ActorValue g_mettleAV{ RE::ActorValue::kNone };
+
+    // Thu'um Rekindled, tracked across kills so one shout's recovery is only ever cut once
+    float g_voiceLastSeen{ 0.0f };
+    bool g_thuumCutThisRecovery{ false };
+
+    // The Nord's crisis and the shout watch that feeds Mettle
+    bool g_crisisUsedThisFight{ false };
+    float g_mettleVoiceSeen{ 0.0f };
+
+    // A save loaded mid cooldown would read as a fresh shout on the first tick, so that tick only takes the reading
+    bool g_mettleVoiceSeeded{ false };
+
+    std::chrono::steady_clock::time_point g_mettleLastSwing{};
+
+    // Only once per recovery, the cuts stack and enough kills would take the cooldown down to nothing
+    void TryThuumRekindled(RE::Actor* a_player)
+    {
+        if (!g_forms.thuumRekindled) return;
+        if (!Menu::RacialNegativesEnabled()) return;
+        if (!Hub::HasPerk(a_player, g_forms.perk)) return;
+
+        const float fraction = Menu::ThuumCutFraction();
+        if (fraction <= 0.0f) return;  // slider at 0 turns it off
+
+        auto* high = Hub::VoiceBlock(a_player);
+        if (!high) return;
+
+        const float recovery = high->voiceRecoveryTime;
+        if (recovery <= 0.0f) {
+            g_voiceLastSeen = 0.0f;
+            g_thuumCutThisRecovery = false;
+            return;
+        }
+
+        // Recovery only ever rises when a shout fires, so a rise is a new cooldown to spend a cut on
+        if (recovery > g_voiceLastSeen) {
+            g_thuumCutThisRecovery = false;
+        }
+
+        if (!g_thuumCutThisRecovery) {
+            high->voiceRecoveryTime = recovery * (1.0f - fraction);
+            g_thuumCutThisRecovery = true;
+            logger::debug("power: Thu'um Rekindled, recovery {:.2f} -> {:.2f}", recovery,
+                          high->voiceRecoveryTime);
+
+            // The only feedback this gets, and it can't spam since the cut only happens once per recovery
+            Notify::Show(THUUM_MESSAGE);
+        }
+        g_voiceLastSeen = high->voiceRecoveryTime;
+
+        Hub::CastOn(g_forms.thuumRekindled, a_player, a_player);
+    }
+
+    // Once a fight, checked from the tick and from hits taken
+    void TryNordCrisis(RE::Actor* a_player)
+    {
+        if (g_crisisUsedThisFight || !g_forms.crisis) return;
+        if (Hub::GetActorValuePercentage(a_player, RE::ActorValue::kHealth) >= NORD_CRISIS_HEALTH) return;
+
+        // Perk check last, this runs every frame of a fight
+        if (!Hub::HasPerk(a_player, g_forms.perk)) return;
+
+        g_crisisUsedThisFight = true;
+        Hub::WakeOutOfCombat();
+        Hub::CastOn(g_forms.crisis, a_player, a_player);
+        Notify::Show(CRISIS_MESSAGE);
+        logger::debug("power: Nord crisis answered, health below {:.0f}%", NORD_CRISIS_HEALTH * 100.0f);
+    }
+
+    // Read before the bump, so the attack that only reaches five stacks does not count as a five stack attack
+    void BuildMettle(RE::Actor* a_nord, bool a_powerAttack, const char* a_why)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        const float since = std::chrono::duration<float>(now - g_mettleLastSwing).count();
+        if (since < METTLE_SWING_GAP) {
+            logger::debug("stack: Sovngarde's Mettle ignored, {:.3f}s after the last swing", since);
+            return;
+        }
+        g_mettleLastSwing = now;
+
+        const bool atMax = Hub::GetStacks(a_nord, g_mettleAV) >= NORD_MAX_STACKS;
+        Hub::BumpStacks(a_nord, g_mettleAV, NORD_MAX_STACKS, "Sovngarde's Mettle", a_why);
+        if (a_powerAttack && atMax) {
+            Hub::TriggerOnryoDread(a_nord);
+        }
+    }
+
+    // Recovery only rises when a shout fires, so each rise is one shout
+    void WatchShouts(RE::Actor* a_player)
+    {
+        auto* high = Hub::VoiceBlock(a_player);
+        const float recovery = high ? high->voiceRecoveryTime : 0.0f;
+        const bool rose = g_mettleVoiceSeeded && recovery > g_mettleVoiceSeen;
+        g_mettleVoiceSeen = recovery;
+        g_mettleVoiceSeeded = true;
+
+        if (!rose || g_mettleAV == RE::ActorValue::kNone) return;
+        if (!Hub::HasPerk(a_player, g_forms.perk)) return;
+        Hub::BumpStacks(a_player, g_mettleAV, NORD_MAX_STACKS, "Sovngarde's Mettle", "shout");
+    }
+}
+
+namespace Racials::Nord
+{
+    void LoadForms()
+    {
+        g_forms = {};
+        g_forms.perk = Hub::Resolve<RE::BGSPerk>("Apo_Prov_Nord_MettlePerk", 0x882, Hub::AB_PLUGIN);
+        g_forms.crisis = Hub::Resolve<RE::SpellItem>("Apo_Prov_Nord_CrisisSpell", 0x885, Hub::AB_PLUGIN);
+        g_forms.thuumRekindled =
+            Hub::Resolve<RE::SpellItem>("Apo_Prov_Nord_ThuumRekindledSpell", 0x888, Hub::AB_PLUGIN);
+    }
+
+    bool ResolveExtraValues(bool a_avgPresent)
+    {
+        g_mettleAV = RE::ActorValue::kNone;
+        if (!a_avgPresent) return false;
+
+        g_mettleAV = Hub::ResolveExtraValue("Apo_SovngardeMettleStacks");
+        if (g_mettleAV == RE::ActorValue::kNone) {
+            logger::error("Racials: AVG did not know Apo_SovngardeMettleStacks, Sovngarde's Mettle is inert.");
+            return false;
+        }
+
+        logger::info("Racials: Sovngarde's Mettle resolved, av {}.", static_cast<int>(g_mettleAV));
+        return true;
+    }
+
+    void OnGameLoaded()
+    {
+        g_thuumCutThisRecovery = false;
+        g_voiceLastSeen = 0.0f;
+        g_crisisUsedThisFight = false;
+        g_mettleVoiceSeen = 0.0f;
+        g_mettleVoiceSeeded = false;
+        g_mettleLastSwing = {};
+    }
+
+    void OnTick(RE::Actor* a_player)
+    {
+        WatchShouts(a_player);
+    }
+
+    void OnCombatTick(RE::Actor* a_player)
+    {
+        TryNordCrisis(a_player);
+    }
+
+    void OnOutOfCombatTick(RE::Actor*, float a_peaceFor)
+    {
+        if (a_peaceFor >= Hub::FIGHT_REARM_DELAY && g_crisisUsedThisFight) {
+            g_crisisUsedThisFight = false;
+            logger::debug("power: Nord crisis re-armed after {:.0f}s out of combat", a_peaceFor);
+        }
+    }
+
+    bool HasDecayingStacks(RE::Actor* a_player)
+    {
+        return Hub::GetStacks(a_player, g_mettleAV) > 0;
+    }
+
+    void DecayStep(RE::Actor* a_player)
+    {
+        const auto mettle = Hub::GetStacks(a_player, g_mettleAV);
+        if (mettle > 0) {
+            Hub::SetStacks(a_player, g_mettleAV, mettle - 1, NORD_MAX_STACKS, "Sovngarde's Mettle",
+                           "cooling out of combat");
+        }
+    }
+
+    void OnLeaveCombat(RE::Actor* a_actor)
+    {
+        Hub::SetStacks(a_actor, g_mettleAV, 0, NORD_MAX_STACKS, "Sovngarde's Mettle", "left combat");
+    }
+
+    void OnHitDealt(const Internal::HitContext& a_hit)
+    {
+        // A blocked blow still counts here, only a miss builds nothing
+        if ((a_hit.powerAttack || a_hit.bashed) && (a_hit.meleeWeaponHit || a_hit.bashed) && a_hit.liveVictim &&
+            Hub::HasPerk(a_hit.aggressor, g_forms.perk)) {
+            BuildMettle(a_hit.aggressor, a_hit.powerAttack,
+                        a_hit.powerAttack ? (a_hit.bashed ? "power bash landed" : "power attack landed")
+                                          : "bash landed");
+        }
+    }
+
+    void OnHitTaken(const Internal::IncomingHitContext& a_hit)
+    {
+        if (a_hit.meleeWeaponHit && a_hit.isPlayer) {
+            TryNordCrisis(a_hit.victim);
+        }
+    }
+
+    void OnPlayerKill(RE::Actor* a_player)
+    {
+        TryThuumRekindled(a_player);
+    }
+
+    bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out)
+    {
+        if (g_mettleAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) {
+            return false;
+        }
+        a_out.counter = Hud::Counter::kMettle;
+        a_out.value = Hub::GetStacks(a_player, g_mettleAV);
+        a_out.max = NORD_MAX_STACKS;
+        a_out.notch = Racials::METTLE_SHAKE_OFF;
+        a_out.lit = a_out.value >= a_out.max;
+
+        const float crisisRem = Hub::ActiveEffectRemainingFraction(a_player, g_forms.crisis);
+        if (crisisRem >= 0.0f) {
+            a_out.crisis = true;
+            a_out.ticking = true;
+            a_out.timerFrac = crisisRem;
+        }
+        return true;
+    }
+
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out)
+    {
+        a_out.thuumCutThisRecovery = g_thuumCutThisRecovery;
+        a_out.mettleReady = Hub::IsAvgInstalled() && g_mettleAV != RE::ActorValue::kNone;
+        a_out.mettleStacks = Hub::GetStacks(a_player, g_mettleAV);
+        a_out.crisisUsedThisFight = g_crisisUsedThisFight;
+        a_out.crisisActive = Hub::HasActiveEffectFrom(a_player, g_forms.crisis);
+    }
+
+    void DebugSetStacks(std::int32_t a_value)
+    {
+        Hub::SetStacks(Hub::Player(), g_mettleAV, a_value, NORD_MAX_STACKS, "Sovngarde's Mettle",
+                       "set from the Debug page");
+    }
+
+    std::int32_t Stacks(RE::Actor* a_player)
+    {
+        return Hub::GetStacks(a_player, g_mettleAV);
+    }
+}

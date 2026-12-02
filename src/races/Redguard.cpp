@@ -1,0 +1,304 @@
+#include "PCH.h"
+#include "RacialsInternal.h"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+#include "Notify.h"
+#include "Settings.h"
+
+namespace
+{
+    namespace Hub = Racials::Internal;
+
+    // TK Dodge Addon ships DodgeCostModifier defaulting to 1.0, so 0.75 is a straight quarter off
+    constexpr float REDGUARD_DODGE_COST = 0.75f;
+    constexpr float DODGE_COST_NEUTRAL = 1.0f;
+
+    // Stop one dodge animation from firing twice while still allowing strike into immediate dodge-cancel
+    constexpr float REDGUARD_DODGE_GAP = 0.25f;
+
+    constexpr const char* SHEHAI_MESSAGE = "The Shehai takes shape.";
+
+    Racials::ShehaiTuning g_shehai;
+
+    struct Forms
+    {
+        RE::BGSPerk* perk{ nullptr };
+        RE::SpellItem* shehaiSpell{ nullptr };
+    };
+
+    Forms g_forms;
+
+    // TK Dodge Addon's own extra value, kNone when it isn't installed, so the addon stays optional
+    RE::ActorValue g_dodgeCostAV{ RE::ActorValue::kNone };
+    bool g_dodgeDiscountApplied{ false };
+    bool g_lastHasPerk{ false };
+    bool g_pendingLoadSync{ false };
+
+    bool g_castingOwnSpell{ false };
+    std::int32_t g_shehaiCount{ 0 };
+    std::chrono::steady_clock::time_point g_shehaiLast{};
+    std::chrono::steady_clock::time_point g_lastHitAt{};
+    std::chrono::steady_clock::time_point g_lastDodgeAt{};
+
+    struct OwnCastGuard
+    {
+        bool prev{ false };
+        OwnCastGuard() : prev(g_castingOwnSpell) { g_castingOwnSpell = true; }
+        ~OwnCastGuard() { g_castingOwnSpell = prev; }
+    };
+
+    // Right hand holds a one-handed sword, paired with another sword, a dagger, or an empty off-hand
+    [[nodiscard]] bool IsRedguardStance(RE::Actor* a_actor)
+    {
+        if (!a_actor) return false;
+
+        auto* right = a_actor->GetEquippedObject(false);
+        auto* rightWeap = right ? right->As<RE::TESObjectWEAP>() : nullptr;
+        if (!rightWeap || !rightWeap->IsOneHandedSword()) return false;
+
+        auto* left = a_actor->GetEquippedObject(true);
+        if (!left) return true;
+
+        auto* leftWeap = left->As<RE::TESObjectWEAP>();
+        return leftWeap &&
+               (leftWeap->IsOneHandedSword() || leftWeap->IsOneHandedDagger() || leftWeap->IsHandToHandMelee());
+    }
+
+    [[nodiscard]] bool IsBladeWeapon(const RE::TESObjectWEAP* a_weapon)
+    {
+        return a_weapon && (a_weapon->IsOneHandedSword() || a_weapon->IsOneHandedDagger());
+    }
+
+    // Passing nullptr checks any active spell cast (Styyx1/ValorPerks/include/UpdateManager.h:60)
+    [[nodiscard]] bool IsWindingUp(RE::Actor* a_actor)
+    {
+        if (!a_actor) return false;
+        return a_actor->IsPowerAttacking() || a_actor->IsCasting(nullptr);
+    }
+
+    [[nodiscard]] std::int32_t LiveShehaiCount(std::chrono::steady_clock::time_point a_now)
+    {
+        if (g_shehaiCount <= 0 || g_shehaiLast == std::chrono::steady_clock::time_point{}) return 0;
+        const float since = std::chrono::duration<float>(a_now - g_shehaiLast).count();
+        return (since >= 0.0f && since <= g_shehai.window.load()) ? g_shehaiCount : 0;
+    }
+
+    void RefreshDodgeCost(RE::Actor* a_actor)
+    {
+        if (!a_actor || g_dodgeCostAV == RE::ActorValue::kNone) return;
+
+        const bool hasPerk = Hub::HasPerk(a_actor, g_forms.perk);
+        g_lastHasPerk = hasPerk;
+
+        // Leave non-Redguard saves alone unless we previously wrote the discount during this session
+        if (!hasPerk && !g_dodgeDiscountApplied) return;
+
+        const bool wantDiscount = hasPerk && IsRedguardStance(a_actor);
+        const float wanted = wantDiscount ? REDGUARD_DODGE_COST : DODGE_COST_NEUTRAL;
+
+        // Read and write the base value so external temporary modifiers on DodgeCostModifier never confuse cleanup
+        auto* owner = a_actor->AsActorValueOwner();
+        if (std::abs(owner->GetBaseActorValue(g_dodgeCostAV) - wanted) < 0.001f) {
+            g_dodgeDiscountApplied = wantDiscount;
+            return;
+        }
+
+        owner->SetBaseActorValue(g_dodgeCostAV, wanted);
+
+        const float readback = owner->GetBaseActorValue(g_dodgeCostAV);
+        if (std::abs(readback - wanted) > 0.001f) {
+            logger::error("dodge: cost modifier write failed, asked {} got {}", wanted, readback);
+            return;
+        }
+        g_dodgeDiscountApplied = wantDiscount;
+        logger::debug("dodge: cost modifier now {}", wanted);
+    }
+
+    void AdvanceShehai(RE::Actor* a_actor, std::int32_t a_steps, std::chrono::steady_clock::time_point a_now,
+                       const char* a_why)
+    {
+        const std::int32_t prior = LiveShehaiCount(a_now);
+        const std::int32_t target = std::max(1, g_shehai.hits.load());
+        g_shehaiCount = prior + a_steps;
+        g_shehaiLast = a_now;
+
+        logger::debug("shehai: {} -> {} of {}, {}", prior, g_shehaiCount, target, a_why);
+
+        if (g_shehaiCount < target) return;
+
+        g_shehaiCount = 0;
+        {
+            OwnCastGuard guard;
+            Hub::CastOn(g_forms.shehaiSpell, a_actor, a_actor);
+        }
+        if (a_actor == Hub::Player()) {
+            Notify::Show(SHEHAI_MESSAGE);
+        }
+        logger::debug("power: Shehai answered");
+    }
+}
+
+namespace Racials::Redguard
+{
+    void LoadForms()
+    {
+        g_forms = {};
+        g_forms.perk = Hub::Resolve<RE::BGSPerk>("Apo_Prov_Redguard_GambitPerk", 0xC82, Hub::AB_PLUGIN);
+        g_forms.shehaiSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Redguard_ShehaiSpell", 0xC83, Hub::AB_PLUGIN);
+    }
+
+    void ResolveExtraValues(bool a_avgPresent)
+    {
+        g_dodgeCostAV = RE::ActorValue::kNone;
+        if (!a_avgPresent) return;
+
+        g_dodgeCostAV = Hub::ResolveExtraValue("DodgeCostModifier");
+        if (g_dodgeCostAV == RE::ActorValue::kNone) {
+            logger::info("Racials: no DodgeCostModifier value, Redguard dodges cost the usual.");
+            return;
+        }
+
+        logger::info("Racials: dodge cost value resolved, av {}.", static_cast<int>(g_dodgeCostAV));
+    }
+
+    void OnGameLoaded()
+    {
+        g_castingOwnSpell = false;
+        g_dodgeDiscountApplied = false;
+        g_lastHasPerk = false;
+        g_pendingLoadSync = true;
+        g_shehaiCount = 0;
+        g_shehaiLast = {};
+        g_lastHitAt = {};
+        g_lastDodgeAt = {};
+
+        RefreshDodgeCost(Hub::Player());
+    }
+
+    void SyncDodgeCost(RE::Actor* a_player)
+    {
+        if (!a_player || g_dodgeCostAV == RE::ActorValue::kNone) return;
+
+        // Re-apply once 3D settles so initial save load overwrites AVG's restored 1.0 without waiting for an equip
+        if (g_pendingLoadSync && a_player->Is3DLoaded()) {
+            g_pendingLoadSync = false;
+            RefreshDodgeCost(a_player);
+            return;
+        }
+
+        // Catch showracemenu or console race/perk changes without per-frame work
+        const bool hasPerk = Hub::HasPerk(a_player, g_forms.perk);
+        if (hasPerk != g_lastHasPerk) {
+            RefreshDodgeCost(a_player);
+        }
+    }
+
+    void OnHitDealt(const Internal::HitContext& a_hit)
+    {
+        if (g_castingOwnSpell || !a_hit.byPlayer || !a_hit.liveVictim || a_hit.bashed || !g_forms.shehaiSpell) return;
+        if (!IsBladeWeapon(a_hit.weapon)) return;
+        if (!Hub::HasPerk(a_hit.aggressor, g_forms.perk) || !IsRedguardStance(a_hit.aggressor)) return;
+
+        // Pause combo gains while the 5 s Shehai buff is already burning
+        if (Hub::HasActiveEffectFrom(a_hit.aggressor, g_forms.shehaiSpell)) return;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (g_lastHitAt != std::chrono::steady_clock::time_point{}) {
+            const float since = std::chrono::duration<float>(now - g_lastHitAt).count();
+            // The off hand landing on the same dual-wield swing is not a second blow
+            if (since >= 0.0f && since < g_shehai.gap.load()) {
+                logger::debug("shehai: blade strike ignored, {:.3f}s after the last hit", since);
+                return;
+            }
+        }
+        g_lastHitAt = now;
+
+        const bool windingUp = IsWindingUp(a_hit.victim);
+        AdvanceShehai(a_hit.aggressor, windingUp ? 2 : 1, now,
+                      windingUp ? "wind-up blade strike" : "blade strike");
+    }
+
+    void OnPlayerDodge(RE::Actor* a_player)
+    {
+        if (g_castingOwnSpell || !a_player || !g_forms.shehaiSpell || !a_player->IsInCombat()) return;
+        if (!Hub::HasPerk(a_player, g_forms.perk) || !IsRedguardStance(a_player)) return;
+        if (Hub::HasActiveEffectFrom(a_player, g_forms.shehaiSpell)) return;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (g_lastDodgeAt != std::chrono::steady_clock::time_point{}) {
+            const float since = std::chrono::duration<float>(now - g_lastDodgeAt).count();
+            if (since >= 0.0f && since < REDGUARD_DODGE_GAP) {
+                logger::debug("shehai: combat dodge ignored, {:.3f}s after the last dodge", since);
+                return;
+            }
+        }
+        g_lastDodgeAt = now;
+
+        AdvanceShehai(a_player, 1, now, "combat dodge");
+    }
+
+    void OnEquip(const Internal::EquipContext& a_equip)
+    {
+        if (a_equip.isPlayer) {
+            RefreshDodgeCost(a_equip.actor);
+        }
+    }
+
+    bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out)
+    {
+        if (!g_forms.shehaiSpell || !Hub::HasPerk(a_player, g_forms.perk)) {
+            return false;
+        }
+
+        a_out.counter = Hud::Counter::kShehai;
+        a_out.max = std::max(1, g_shehai.hits.load());
+        // The count clears as soon as Shehai wakes, so while it burns the row stays full
+        a_out.lit = Hub::HasActiveEffectFrom(a_player, g_forms.shehaiSpell);
+
+        const auto now = std::chrono::steady_clock::now();
+        const float window = g_shehai.window.load();
+        const std::int32_t live = LiveShehaiCount(now);
+        a_out.value = a_out.lit ? a_out.max : std::min(live, a_out.max);
+
+        if (a_out.lit) {
+            const float rem = Hub::ActiveEffectRemainingFraction(a_player, g_forms.shehaiSpell);
+            a_out.crisis = true;
+            a_out.ticking = rem >= 0.0f;
+            a_out.timerFrac = rem >= 0.0f ? rem : 1.0f;
+        } else if (live > 0 && window > 0.0f) {
+            const float since = std::chrono::duration<float>(now - g_shehaiLast).count();
+            a_out.ticking = true;
+            a_out.timerFrac = std::clamp(1.0f - since / window, 0.0f, 1.0f);
+        }
+        return true;
+    }
+
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out)
+    {
+        a_out.shehaiCount = LiveShehaiCount(std::chrono::steady_clock::now());
+        a_out.redguardStance = IsRedguardStance(a_player);
+        a_out.dodgeCostReady = g_dodgeCostAV != RE::ActorValue::kNone;
+    }
+
+    bool ShehaiActive()
+    {
+        return g_forms.shehaiSpell && Hub::HasActiveEffectFrom(Hub::Player(), g_forms.shehaiSpell);
+    }
+
+    ShehaiTuning& Shehai()
+    {
+        return g_shehai;
+    }
+
+    void LoadShehaiTuning()
+    {
+        g_shehai.hits = static_cast<std::int32_t>(Settings::GetSetting("ShehaiHits", 3.0f));
+        g_shehai.window = Settings::GetSetting("ShehaiWindow", 4.0f);
+        g_shehai.gap = Settings::GetSetting("ShehaiGap", 0.25f);
+        logger::info("Racials: Shehai tuning, {} steps in {:.1f}s, {:.2f}s gap.", g_shehai.hits.load(),
+                     g_shehai.window.load(), g_shehai.gap.load());
+    }
+}

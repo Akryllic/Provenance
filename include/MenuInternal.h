@@ -1,0 +1,191 @@
+#pragma once
+
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <FUCK_API.h>
+
+#include "Hud.h"
+#include "Racials.h"
+
+namespace MenuDetail
+{
+    inline constexpr std::string_view AB_PLUGIN = "Provenance.esp";
+    inline constexpr std::string_view POE_PLUGIN = "PathsOfEmpyrean.esp";
+    inline constexpr std::string_view POE_PATCH_PLUGIN = "Provenance - Paths of Empyrean.esp";
+
+    inline constexpr std::string_view GLOBAL_RACIAL_NEGATIVES = "Apo_Prov_Core_RacialNegativesSetting";
+    inline constexpr std::string_view GLOBAL_DRAWBACK_MASTERY = "Apo_Prov_Core_DrawbackMasterySetting";
+    inline constexpr std::string_view GLOBAL_THUUM_MELEE = "Apo_Prov_Nord_ThuumMeleeSetting";
+    inline constexpr std::string_view GLOBAL_THUUM_POWER = "Apo_Prov_Nord_ThuumPowerSetting";
+
+    inline constexpr float PYRE_HEALTH_FALLBACK = 30.0f;
+    inline constexpr int PYRE_HEALTH_MAX = 30;
+
+    inline constexpr float THUUM_CUT_FALLBACK = 33.0f;
+    inline constexpr int THUUM_CUT_MAX = 50;
+
+    // Percent of max health a hit returns at ten stacks, kept small since a fast fighter lands a hit every half second or so
+    // With Precision the same number is scaled up into a share of the blow's damage
+    inline constexpr float BLOODTHIRST_FALLBACK = 1.5f;
+    inline constexpr float BLOODTHIRST_MAX = 5.0f;
+
+    inline constexpr int SHEHAI_HITS_FALLBACK = 3;
+    inline constexpr float SHEHAI_WINDOW_FALLBACK = 4.0f;
+    inline constexpr float SHEHAI_GAP_FALLBACK = 0.25f;
+
+    // Reset to Defaults puts back what the shipped INI holds, which is not always the fallback above
+    inline constexpr float PYRE_HEALTH_SHIPPED = 20.0f;
+    inline constexpr float THUUM_MELEE_SHIPPED = 0.0f;
+    inline constexpr float THUUM_POWER_SHIPPED = 1.0f;
+
+    inline constexpr ImVec4 GOOD{ 0.32f, 0.77f, 0.54f, 1.0f };
+    inline constexpr ImVec4 SUPPRESSED{ 0.38f, 0.70f, 1.00f, 1.0f };
+    inline constexpr ImVec4 WARN{ 0.96f, 0.76f, 0.35f, 1.0f };
+    inline constexpr ImVec4 BAD{ 0.91f, 0.36f, 0.32f, 1.0f };
+    inline constexpr ImVec4 CARD_BG{ 0.08f, 0.09f, 0.11f, 0.76f };
+    inline constexpr ImVec4 ROW_BG{ 0.055f, 0.065f, 0.082f, 0.82f };
+    inline constexpr ImVec4 CARD_BORDER{ 0.82f, 0.80f, 0.76f, 0.18f };
+    inline constexpr ImVec4 BAR_TRACK{ 0.55f, 0.57f, 0.62f, 0.24f };
+    inline constexpr ImVec4 TEXT_PRIMARY{ 0.94f, 0.93f, 0.90f, 1.0f };
+    inline constexpr ImVec4 TEXT_MUTED{ 0.68f, 0.69f, 0.72f, 1.0f };
+    inline constexpr ImVec4 TEXT_NOTE{ 0.58f, 0.60f, 0.65f, 1.0f };
+
+    // A switch kept in a global.
+    // The game owns the global, so a page shows what the last card task read.
+    // While a change is still queued the card task leaves the shown value alone, so the box never flicks back.
+    struct SwitchView
+    {
+        std::atomic<float> shown{ 0.0f };
+        int pending{ 0 };
+    };
+
+    // What the card shows, built on the main thread and copied out by Draw
+    struct CardLine
+    {
+        std::string text;
+        std::string halve;
+        std::string overcome;
+        std::string note;
+        std::string status;
+        ImVec4 color{ BAD };
+        bool showProgress{ false };
+        float progress{ 0.0f };
+        std::string progressLabel;
+    };
+
+    struct Card
+    {
+        bool hasPlayer{ false };
+        std::string race;
+        std::string raceName;
+        std::string baseRaceId;
+        bool isVampire{ false };
+        bool knownRace{ false };
+        bool poeActive{ false };
+        bool poePatchActive{ false };
+        std::string statsSummary;
+        std::string livePillText;
+        ImVec4 livePillColor{ WARN };
+        std::vector<std::string> activePerks;
+        std::vector<std::string> missingPerks;
+        Racials::Snapshot snap;
+        bool shehaiActive{ false };
+        bool drawbacksOn{ true };
+        bool masteryOn{ true };
+        std::vector<CardLine> lines;
+        std::string crosshair;
+        bool precisionDriving{ false };
+        float bloodthirstDamageShare{ 0.0f };
+    };
+
+    struct SharedState
+    {
+        RE::TESGlobal* racialNegatives{ nullptr };
+        RE::TESGlobal* drawbackMasteryGlobal{ nullptr };
+        RE::TESGlobal* thuumMelee{ nullptr };
+        RE::TESGlobal* thuumPower{ nullptr };
+
+        std::atomic<bool> drawbackMastery{ true };
+        std::atomic<float> pyreHealth{ PYRE_HEALTH_FALLBACK };
+        std::atomic<float> thuumCooldown{ THUUM_CUT_FALLBACK };
+        std::atomic<float> bloodthirst{ BLOODTHIRST_FALLBACK };
+
+        SwitchView negativesView;
+        SwitchView masteryView;
+        SwitchView meleeView;
+        SwitchView powerView;
+    };
+
+    [[nodiscard]] SharedState& State();
+
+    void RunOnGame(std::function<void()> a_fn);
+    void Refresh(SwitchView& a_view, float a_value);
+    void Post(RE::TESGlobal* a_global, SwitchView& a_view, std::string_view a_name, std::string_view a_iniKey,
+              float a_value);
+
+    void AppendPart(std::string& a_out, const std::string& a_part);
+    [[nodiscard]] ImVec4 VisualColor(const Hud::ColorRGB& a_rgb, float a_alpha = 1.0f);
+
+    struct SkillGate
+    {
+        RE::ActorValue skill;
+        float level;
+    };
+
+    // Any one skill gate or perk is enough
+    struct Exit
+    {
+        std::vector<SkillGate> skills;
+        std::vector<const char*> perks;
+    };
+
+    struct ExitSet
+    {
+        Exit halve;
+        Exit overcome;
+        const char* materialPerk{ nullptr };
+        std::optional<SkillGate> materialSkill;
+    };
+
+    enum class Accommodation
+    {
+        kNone,
+        kSiphon,       // an Alteration armour spell or a Ward halves it while it holds
+        kBoundWeapon,  // a bound weapon in either hand lifts it
+        kMettle,       // 3 stacks of Sovngarde's Mettle lift it
+        kMettleCombat, // 3 stacks of Sovngarde's Mettle lift it, in combat only
+    };
+
+    struct DrawbackSpec
+    {
+        const char* text;
+        ExitSet poe;
+        ExitSet standalone;
+        Accommodation accommodation{ Accommodation::kNone };
+
+        // A bypass the card cannot test yet, shown as plain text
+        const char* note{ nullptr };
+
+        bool greenPact{ false };
+    };
+
+    struct RaceSpec
+    {
+        std::string_view raceEditorID;
+        std::vector<DrawbackSpec> drawbacks;
+    };
+
+    [[nodiscard]] const std::vector<RaceSpec>& RaceSpecs();
+
+    void LoadCardForms();
+    [[nodiscard]] std::shared_ptr<const Card> LatestCard();
+
+    void RegisterBloodlinePage();
+    void RegisterSettingsPages();
+}

@@ -1,0 +1,505 @@
+#include "PCH.h"
+#include "RacialsInternal.h"
+
+#include <chrono>
+
+#include "Notify.h"
+
+namespace
+{
+    namespace Hub = Racials::Internal;
+
+    constexpr std::int32_t ALTMER_MAX_STACKS = 5;
+    constexpr float RESONANCE_REFUND_MIN_MAGICKA = 0.25f;
+
+    // Dual casting can fire both hands at once, and the fifth cast shouldn't spend itself
+    constexpr float RESONANCE_DEDUP_GAP = 0.25f;
+
+    // Wait a split second after the first hit lands so AoE spells buff everyone in the blast before the marker drops
+    constexpr float CONVERGENCE_HIT_LINGER = 0.15f;
+    constexpr float CONVERGENCE_PROJECTILE_TIMEOUT = 3.0f;
+
+    // How recent an effect apply has to be to count as landing during the cast itself
+    constexpr float SYNC_APPLY_WINDOW = 0.05f;
+
+    constexpr const char* CONVERGENCE_MESSAGE = "Aetherial Convergence!";
+
+    struct Forms
+    {
+        RE::BGSPerk* perk{ nullptr };
+        RE::SpellItem* convergenceSpell{ nullptr };
+        RE::SpellItem* refundSpell{ nullptr };
+        RE::TESGlobal* poeBloodRitual{ nullptr };
+    };
+
+    Forms g_forms;
+
+    RE::ActorValue g_resonanceAV{ RE::ActorValue::kNone };
+
+    bool g_castingOwnSpell{ false };
+    bool g_checkOrphanedConvergence{ false };
+    bool g_checkSavedResonance{ false };
+    bool g_atMaxStacks{ false };
+    std::chrono::steady_clock::time_point g_lastGain{};
+    std::chrono::steady_clock::time_point g_reachedMaxAt{};
+
+    RE::MagicItem* g_convergedMagic{ nullptr };
+    bool g_armedForNextCast{ false };
+    std::chrono::steady_clock::time_point g_convergenceStartedAt{};
+    std::chrono::steady_clock::time_point g_convergenceHitAt{};
+
+    const RE::EffectSetting* g_lastAppliedEffect{ nullptr };
+    std::chrono::steady_clock::time_point g_lastAppliedAt{};
+
+    // The engine clears dual-cast state before TESSpellCastEvent fires, so hold onto the dual-cast spell from the tick before release
+    RE::MagicItem* g_latchedDualCastSpell{ nullptr };
+
+    struct OwnCastGuard
+    {
+        OwnCastGuard() { g_castingOwnSpell = true; }
+        ~OwnCastGuard() { g_castingOwnSpell = false; }
+    };
+
+    [[nodiscard]] bool IsOwnMagic(const RE::MagicItem* a_magic)
+    {
+        return a_magic && (a_magic == g_forms.convergenceSpell || a_magic == g_forms.refundSpell);
+    }
+
+    [[nodiscard]] bool IsMagicSchool(RE::ActorValue a_av)
+    {
+        return a_av == RE::ActorValue::kAlteration || a_av == RE::ActorValue::kConjuration ||
+               a_av == RE::ActorValue::kDestruction || a_av == RE::ActorValue::kIllusion ||
+               a_av == RE::ActorValue::kRestoration;
+    }
+
+    // Playable spells, scrolls and staves in the five magic schools (Styyx1/StyyxUtils/include/st-magic.h:25-52)
+    [[nodiscard]] bool IsResonanceCast(const RE::MagicItem* a_magic)
+    {
+        if (!a_magic) return false;
+        const auto type = a_magic->GetSpellType();
+        if (type != RE::MagicSystem::SpellType::kSpell && type != RE::MagicSystem::SpellType::kScroll &&
+            type != RE::MagicSystem::SpellType::kStaffEnchantment) {
+            return false;
+        }
+        if (IsMagicSchool(a_magic->GetAssociatedSkill())) {
+            return true;
+        }
+        for (const auto* effect : a_magic->effects) {
+            const auto* base = effect ? effect->baseEffect : nullptr;
+            if (base && IsMagicSchool(base->data.associatedSkill)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Check both the high process flag (lambdacdm1/DragonsongDLL/src/Hooks.cpp:18) and the hand casters (ersh1/OpenAnimationReplacer/src/Conditions.cpp:4868-4869)
+    [[nodiscard]] bool IsDualCasting(RE::Actor* a_actor)
+    {
+        if (!a_actor) return false;
+        if (a_actor->IsDualCasting()) {
+            return true;
+        }
+        for (const auto src : { RE::MagicSystem::CastingSource::kLeftHand, RE::MagicSystem::CastingSource::kRightHand }) {
+            if (auto* caster = a_actor->GetMagicCaster(src); caster && caster->GetIsDualCasting()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [[nodiscard]] RE::MagicItem* ActiveDualCastSpell(RE::Actor* a_actor)
+    {
+        if (!IsDualCasting(a_actor)) return nullptr;
+        for (const auto src : { RE::MagicSystem::CastingSource::kLeftHand, RE::MagicSystem::CastingSource::kRightHand }) {
+            if (auto* caster = a_actor->GetMagicCaster(src); caster && caster->GetIsDualCasting() && caster->currentSpell) {
+                return caster->currentSpell;
+            }
+        }
+        for (const auto src : { RE::MagicSystem::CastingSource::kLeftHand, RE::MagicSystem::CastingSource::kRightHand }) {
+            if (auto* caster = a_actor->GetMagicCaster(src); caster && caster->currentSpell) {
+                return caster->currentSpell;
+            }
+        }
+        return nullptr;
+    }
+
+    void UpdateDualCastLatch(RE::Actor* a_player)
+    {
+        if (!IsDualCasting(a_player)) {
+            g_latchedDualCastSpell = nullptr;
+            return;
+        }
+        if (auto* spell = ActiveDualCastSpell(a_player)) {
+            g_latchedDualCastSpell = spell;
+        }
+    }
+
+    [[nodiscard]] bool ConsumeDualCast(RE::Actor* a_caster, const RE::MagicItem* a_magic)
+    {
+        if (!a_magic || a_magic->GetSpellType() != RE::MagicSystem::SpellType::kSpell) {
+            return false;
+        }
+        const bool live = ActiveDualCastSpell(a_caster) == a_magic;
+        const bool latched = g_latchedDualCastSpell == a_magic;
+        if (latched) {
+            g_latchedDualCastSpell = nullptr;
+        }
+        return live || latched;
+    }
+
+    [[nodiscard]] bool MagicHasEffect(const RE::MagicItem* a_magic, const RE::EffectSetting* a_effect)
+    {
+        if (!a_magic || !a_effect) return false;
+        for (const auto* item : a_magic->effects) {
+            if (item && item->baseEffect == a_effect) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void ClearConvergence(RE::Actor* a_player, const char* a_why)
+    {
+        const bool hadState = g_convergedMagic != nullptr || g_armedForNextCast ||
+                              g_convergenceStartedAt != std::chrono::steady_clock::time_point{};
+        g_convergedMagic = nullptr;
+        g_armedForNextCast = false;
+        g_convergenceStartedAt = {};
+        g_convergenceHitAt = {};
+
+        if (a_player && g_forms.convergenceSpell && Hub::HasActiveEffectFrom(a_player, g_forms.convergenceSpell)) {
+            Hub::DispelEffectsFrom(a_player, g_forms.convergenceSpell);
+            logger::debug("power: Aetherial Convergence marker dispelled ({})", a_why);
+        } else if (hadState) {
+            logger::debug("power: Aetherial Convergence state cleared ({})", a_why);
+        }
+    }
+
+    void BuildResonance(RE::Actor* a_altmer, const char* a_why)
+    {
+        if (g_resonanceAV == RE::ActorValue::kNone) return;
+
+        const auto now = std::chrono::steady_clock::now();
+        const float since = std::chrono::duration<float>(now - g_lastGain).count();
+        if (since < RESONANCE_DEDUP_GAP) {
+            logger::debug("stack: Aetherial Resonance ignored ({}), {:.3f}s after the last gain", a_why, since);
+            return;
+        }
+        g_lastGain = now;
+
+        const auto before = Hub::GetStacks(a_altmer, g_resonanceAV);
+        Hub::BumpStacks(a_altmer, g_resonanceAV, ALTMER_MAX_STACKS, "Aetherial Resonance", a_why);
+        const auto after = Hub::GetStacks(a_altmer, g_resonanceAV);
+        g_atMaxStacks = after >= ALTMER_MAX_STACKS;
+        if (before < ALTMER_MAX_STACKS && after >= ALTMER_MAX_STACKS) {
+            g_reachedMaxAt = now;
+        }
+    }
+
+    void RefundMagickaIfAboveFloor(RE::Actor* a_altmer)
+    {
+        const float magickaPct = Hub::GetActorValuePercentage(a_altmer, RE::ActorValue::kMagicka);
+        if (magickaPct > RESONANCE_REFUND_MIN_MAGICKA && g_forms.refundSpell) {
+            OwnCastGuard guard;
+            Hub::CastOn(g_forms.refundSpell, a_altmer, a_altmer);
+            logger::debug("power: Aetherial Convergence refunded 40 Magicka at {:.0f}% Magicka", magickaPct * 100.0f);
+        } else {
+            logger::debug("power: Aetherial Convergence skipped Magicka refund at {:.0f}% Magicka", magickaPct * 100.0f);
+        }
+    }
+
+    // Projectiles land after SpellCast, so self and touch spells finish right away while aimed casts hold the marker until impact
+    void TriggerConvergence(RE::Actor* a_altmer, RE::MagicItem* a_magic, bool a_needCarryOver, bool a_armNextCast,
+                            const char* a_why)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        g_lastGain = now;
+        g_atMaxStacks = false;
+        Hub::SetStacks(a_altmer, g_resonanceAV, 0, ALTMER_MAX_STACKS, "Aetherial Resonance", a_why);
+        RefundMagickaIfAboveFloor(a_altmer);
+
+        if (a_needCarryOver && g_forms.convergenceSpell) {
+            {
+                OwnCastGuard guard;
+                Hub::CastOn(g_forms.convergenceSpell, a_altmer, a_altmer);
+            }
+            g_convergedMagic = a_magic;
+            g_armedForNextCast = a_armNextCast;
+            g_convergenceStartedAt = now;
+            g_convergenceHitAt = {};
+        } else {
+            ClearConvergence(a_altmer, "applied synchronously");
+        }
+
+        Notify::Show(CONVERGENCE_MESSAGE);
+        logger::debug("power: Aetherial Convergence triggered via {} (carryOver={}, armNext={})", a_why, a_needCarryOver,
+                      a_armNextCast);
+    }
+
+    [[nodiscard]] bool AppliedSynchronously(const RE::MagicItem* a_magic)
+    {
+        if (!a_magic) return false;
+        const auto delivery = a_magic->GetDelivery();
+        if (delivery == RE::MagicSystem::Delivery::kSelf || delivery == RE::MagicSystem::Delivery::kTouch) {
+            return true;
+        }
+        // Aimed spells are still in the air when SpellCast runs, so an older hit from the same spell can't cancel the marker
+        if (delivery == RE::MagicSystem::Delivery::kAimed) {
+            return false;
+        }
+        if (!g_lastAppliedEffect) return false;
+        const float since =
+            std::chrono::duration<float>(std::chrono::steady_clock::now() - g_lastAppliedAt).count();
+        return since <= SYNC_APPLY_WINDOW && MagicHasEffect(a_magic, g_lastAppliedEffect);
+    }
+}
+
+namespace Racials::Altmer
+{
+    void LoadForms()
+    {
+        g_forms = {};
+        g_forms.perk = Hub::Resolve<RE::BGSPerk>("Apo_Prov_Altmer_ResonancePerk", 0x982, Hub::AB_PLUGIN);
+        g_forms.convergenceSpell =
+            Hub::Resolve<RE::SpellItem>("Apo_Prov_Altmer_ConvergenceSpell", 0x985, Hub::AB_PLUGIN);
+        g_forms.refundSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Altmer_RefundSpell", 0x987, Hub::AB_PLUGIN);
+
+        // Optional, only present when Paths of Empyrean is installed (InTheBottle/Empyrean/src/hooks/Alteration.cpp:97)
+        g_forms.poeBloodRitual = RE::TESForm::LookupByEditorID<RE::TESGlobal>("PoE_GLO_ALT_BloodRitualActive");
+    }
+
+    bool ResolveExtraValues(bool a_avgPresent)
+    {
+        g_resonanceAV = RE::ActorValue::kNone;
+        if (!a_avgPresent) return false;
+
+        g_resonanceAV = Hub::ResolveExtraValue("Apo_ResonanceStacks");
+        if (g_resonanceAV == RE::ActorValue::kNone) {
+            logger::error("Racials: AVG did not know Apo_ResonanceStacks, Aetherial Resonance is inert.");
+            return false;
+        }
+
+        logger::info("Racials: Aetherial Resonance resolved, av {}.", static_cast<int>(g_resonanceAV));
+        return true;
+    }
+
+    void OnGameLoaded()
+    {
+        g_castingOwnSpell = false;
+        g_checkOrphanedConvergence = true;
+        g_checkSavedResonance = true;
+        g_atMaxStacks = false;
+        g_lastGain = {};
+        g_reachedMaxAt = {};
+        g_convergedMagic = nullptr;
+        g_armedForNextCast = false;
+        g_convergenceStartedAt = {};
+        g_convergenceHitAt = {};
+        g_lastAppliedEffect = nullptr;
+        g_lastAppliedAt = {};
+        g_latchedDualCastSpell = nullptr;
+        if (auto* player = Hub::Player();
+            player && g_forms.convergenceSpell && Hub::HasActiveEffectFrom(player, g_forms.convergenceSpell)) {
+            Hub::DispelEffectsFrom(player, g_forms.convergenceSpell);
+            logger::debug("power: cleared saved Aetherial Convergence marker on load");
+        }
+    }
+
+    void OnTick(RE::Actor* a_player)
+    {
+        if (!a_player) return;
+        if (g_checkSavedResonance && a_player->Is3DLoaded()) {
+            g_checkSavedResonance = false;
+            g_atMaxStacks = g_resonanceAV != RE::ActorValue::kNone &&
+                            Hub::GetStacks(a_player, g_resonanceAV) >= ALTMER_MAX_STACKS;
+        }
+        if (!g_checkOrphanedConvergence && !g_atMaxStacks && !g_convergedMagic && !g_armedForNextCast) {
+            g_latchedDualCastSpell = nullptr;
+            return;
+        }
+        if (g_atMaxStacks) {
+            UpdateDualCastLatch(a_player);
+        } else {
+            g_latchedDualCastSpell = nullptr;
+        }
+        if (!g_forms.convergenceSpell) return;
+        if (g_checkOrphanedConvergence) {
+            g_checkOrphanedConvergence = false;
+            if (!g_convergedMagic && !g_armedForNextCast &&
+                Hub::HasActiveEffectFrom(a_player, g_forms.convergenceSpell)) {
+                Hub::DispelEffectsFrom(a_player, g_forms.convergenceSpell);
+                logger::debug("power: cleared saved Aetherial Convergence marker on first tick");
+            }
+        }
+        if (!g_convergedMagic && !g_armedForNextCast) return;
+
+        if (!Hub::HasActiveEffectFrom(a_player, g_forms.convergenceSpell)) {
+            g_convergedMagic = nullptr;
+            g_armedForNextCast = false;
+            g_convergenceStartedAt = {};
+            g_convergenceHitAt = {};
+            return;
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        if (g_convergenceHitAt != std::chrono::steady_clock::time_point{}) {
+            const float sinceHit = std::chrono::duration<float>(now - g_convergenceHitAt).count();
+            if (sinceHit >= CONVERGENCE_HIT_LINGER) {
+                ClearConvergence(a_player, "projectile landed");
+            }
+            return;
+        }
+
+        if (!g_armedForNextCast && g_convergenceStartedAt != std::chrono::steady_clock::time_point{}) {
+            const float elapsed = std::chrono::duration<float>(now - g_convergenceStartedAt).count();
+            if (elapsed >= CONVERGENCE_PROJECTILE_TIMEOUT) {
+                ClearConvergence(a_player, "projectile carry-over timed out");
+            }
+        }
+    }
+
+    bool HasDecayingStacks(RE::Actor* a_player)
+    {
+        return Hub::GetStacks(a_player, g_resonanceAV) > 0;
+    }
+
+    void DecayStep(RE::Actor* a_player)
+    {
+        const auto stacks = Hub::GetStacks(a_player, g_resonanceAV);
+        if (stacks > 0) {
+            const auto next = stacks - 1;
+            g_atMaxStacks = next >= ALTMER_MAX_STACKS;
+            Hub::SetStacks(a_player, g_resonanceAV, next, ALTMER_MAX_STACKS, "Aetherial Resonance",
+                           "cooling out of combat");
+        }
+    }
+
+    void OnLeaveCombat(RE::Actor* a_actor)
+    {
+        if (a_actor == Hub::Player()) {
+            g_atMaxStacks = false;
+        }
+        Hub::SetStacks(a_actor, g_resonanceAV, 0, ALTMER_MAX_STACKS, "Aetherial Resonance", "left combat");
+    }
+
+    void OnHitDealt(const Internal::HitContext& a_hit)
+    {
+        if (g_castingOwnSpell || !a_hit.byPlayer || !a_hit.liveVictim) return;
+        if (!a_hit.powerAttack || !a_hit.weapon || !a_hit.weapon->IsBound()) return;
+        if (!Hub::HasPerk(a_hit.aggressor, g_forms.perk)) return;
+
+        const auto stacksBefore = Hub::GetStacks(a_hit.aggressor, g_resonanceAV);
+        const float sinceReachedMax =
+            std::chrono::duration<float>(std::chrono::steady_clock::now() - g_reachedMaxAt).count();
+        if (stacksBefore >= ALTMER_MAX_STACKS && sinceReachedMax >= RESONANCE_DEDUP_GAP) {
+            TriggerConvergence(a_hit.aggressor, nullptr, true, true, "bound-weapon power attack at 5 stacks");
+        }
+    }
+
+    void OnSpellCast(const Internal::SpellCastContext& a_cast)
+    {
+        if (g_castingOwnSpell || !a_cast.isPlayer || !a_cast.magic) return;
+        if (IsOwnMagic(a_cast.magic) || !IsResonanceCast(a_cast.magic)) return;
+        if (!Hub::HasPerk(a_cast.caster, g_forms.perk)) return;
+
+        const bool wasDualCast = ConsumeDualCast(a_cast.caster, a_cast.magic);
+
+        // A bound-weapon power attack already armed Convergence, so hand that window off to whatever gets cast next
+        if (g_armedForNextCast) {
+            g_armedForNextCast = false;
+            if (AppliedSynchronously(a_cast.magic)) {
+                ClearConvergence(a_cast.caster, "consumed by armed synchronous cast");
+            } else {
+                g_convergedMagic = a_cast.magic;
+                g_convergenceStartedAt = std::chrono::steady_clock::now();
+                g_convergenceHitAt = {};
+            }
+            BuildResonance(a_cast.caster, "spell cast after armed Convergence");
+            return;
+        }
+
+        // Drop an old projectile marker once you cast something else, unless it's just the same cast echoing within the gap
+        const auto now = std::chrono::steady_clock::now();
+        const float sinceConvStart = std::chrono::duration<float>(now - g_convergenceStartedAt).count();
+        if (g_convergedMagic && (g_convergenceHitAt != std::chrono::steady_clock::time_point{} ||
+                                 g_convergedMagic != a_cast.magic || sinceConvStart >= RESONANCE_DEDUP_GAP)) {
+            ClearConvergence(a_cast.caster, "superseded by next cast");
+        }
+
+        const auto stacksBefore = Hub::GetStacks(a_cast.caster, g_resonanceAV);
+        const float sinceReachedMax =
+            std::chrono::duration<float>(std::chrono::steady_clock::now() - g_reachedMaxAt).count();
+        const bool isStaff = a_cast.magic->GetSpellType() == RE::MagicSystem::SpellType::kStaffEnchantment;
+        const bool isDualSpell = a_cast.magic->GetSpellType() == RE::MagicSystem::SpellType::kSpell && wasDualCast;
+
+        if (stacksBefore >= ALTMER_MAX_STACKS && sinceReachedMax >= RESONANCE_DEDUP_GAP && (isDualSpell || isStaff)) {
+            const bool needCarryOver = !AppliedSynchronously(a_cast.magic);
+            TriggerConvergence(a_cast.caster, a_cast.magic, needCarryOver, false,
+                               isDualSpell ? "dual cast at 5 stacks" : "staff cast at 5 stacks");
+            return;
+        }
+
+        const char* why = isStaff ? "staff cast"
+                                  : (a_cast.magic->GetSpellType() == RE::MagicSystem::SpellType::kScroll
+                                         ? "scroll cast"
+                                         : "spell cast");
+        BuildResonance(a_cast.caster, why);
+    }
+
+    void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply)
+    {
+        if (g_castingOwnSpell || !a_apply.casterIsPlayer || !a_apply.effect) return;
+        if (!Hub::HasPerk(a_apply.caster, g_forms.perk)) return;
+
+        const auto now = std::chrono::steady_clock::now();
+        g_lastAppliedEffect = a_apply.effect;
+        g_lastAppliedAt = now;
+
+        if (g_convergedMagic && g_convergenceHitAt == std::chrono::steady_clock::time_point{} &&
+            MagicHasEffect(g_convergedMagic, a_apply.effect)) {
+            g_convergenceHitAt = now;
+        }
+    }
+
+    bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out)
+    {
+        if (g_resonanceAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) {
+            return false;
+        }
+        a_out.counter = Hud::Counter::kResonance;
+        a_out.value = Hub::GetStacks(a_player, g_resonanceAV);
+        a_out.max = ALTMER_MAX_STACKS;
+        a_out.notch = 0;
+        a_out.lit = a_out.value >= a_out.max;
+
+        const float convRem = Hub::ActiveEffectRemainingFraction(a_player, g_forms.convergenceSpell);
+        if (convRem >= 0.0f) {
+            a_out.crisis = true;
+            a_out.ticking = true;
+            a_out.timerFrac = convRem;
+        }
+        return true;
+    }
+
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out)
+    {
+        a_out.resonanceReady = Hub::IsAvgInstalled() && g_resonanceAV != RE::ActorValue::kNone;
+        a_out.resonanceStacks = Hub::GetStacks(a_player, g_resonanceAV);
+        a_out.convergenceActive = Hub::HasActiveEffectFrom(a_player, g_forms.convergenceSpell);
+        a_out.bloodRitualActive = g_forms.poeBloodRitual && g_forms.poeBloodRitual->value != 0.0f;
+    }
+
+    void DebugSetStacks(std::int32_t a_value)
+    {
+        if (auto* player = Hub::Player()) {
+            ClearConvergence(player, "debug stack override");
+            g_atMaxStacks = a_value >= ALTMER_MAX_STACKS;
+            if (a_value >= ALTMER_MAX_STACKS) {
+                g_reachedMaxAt = {};
+            }
+            Hub::SetStacks(player, g_resonanceAV, a_value, ALTMER_MAX_STACKS, "Aetherial Resonance",
+                           "set from the Debug page");
+        }
+    }
+}

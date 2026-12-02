@@ -1,0 +1,311 @@
+#pragma once
+
+#include <cstdint>
+#include <format>
+#include <string>
+#include <string_view>
+
+#include "Hud.h"
+#include "Racials.h"
+
+namespace Racials::Internal
+{
+    inline constexpr std::string_view AB_PLUGIN = "Provenance.esp";
+    inline constexpr std::string_view SKYRIM_ESM = "Skyrim.esm";
+
+    // Stacks drain away after a fight instead of all dropping at once
+    inline constexpr float DECAY_DELAY = 3.0f;     // seconds out of combat before the fall starts
+    inline constexpr float DECAY_INTERVAL = 1.5f;  // seconds per stack lost after that
+
+    // Has to be longer than any alt-death mod's calm down, or a StopCombat mid fight re-arms once-per-fight powers on the same bandits
+    inline constexpr float FIGHT_REARM_DELAY = 30.0f;
+
+    struct HitContext
+    {
+        RE::Actor* aggressor{ nullptr };
+        RE::Actor* victim{ nullptr };
+        RE::TESForm* source{ nullptr };
+        RE::TESObjectWEAP* weapon{ nullptr };
+        bool byPlayer{ false };
+        bool liveVictim{ false };
+        bool blocked{ false };
+        bool bashed{ false };
+        bool powerAttack{ false };
+        bool sneakAttack{ false };
+        bool meleeWeaponHit{ false };
+        bool bowHit{ false };
+    };
+
+    struct IncomingHitContext
+    {
+        RE::Actor* victim{ nullptr };
+        RE::TESObjectREFR* cause{ nullptr };
+        RE::TESForm* source{ nullptr };
+        RE::TESObjectWEAP* weapon{ nullptr };
+        bool isPlayer{ false };
+        bool blocked{ false };
+        bool meleeWeaponHit{ false };
+    };
+
+    struct EquipContext
+    {
+        RE::Actor* actor{ nullptr };
+        RE::TESForm* base{ nullptr };
+        bool isPlayer{ false };
+        bool equipped{ false };
+    };
+
+    struct SpellCastContext
+    {
+        RE::Actor* caster{ nullptr };
+        RE::MagicItem* magic{ nullptr };
+        RE::SpellItem* spell{ nullptr };
+        bool isPlayer{ false };
+    };
+
+    struct MagicEffectApplyContext
+    {
+        RE::Actor* caster{ nullptr };
+        RE::Actor* target{ nullptr };
+        RE::EffectSetting* effect{ nullptr };
+        bool casterIsPlayer{ false };
+        bool liveVictim{ false };
+    };
+
+    void RecordFormLookup(bool a_found);
+
+    // Editor ID first, load-order fallback
+    template <class T>
+    [[nodiscard]] T* Resolve(std::string_view a_editorID, RE::FormID a_localID, std::string_view a_plugin)
+    {
+        T* out = RE::TESForm::LookupByEditorID<T>(a_editorID);
+        std::string how;
+
+        if (out) {
+            how = std::format("{:08X} (editor ID)", out->GetFormID());
+        } else if (auto* dataHandler = RE::TESDataHandler::GetSingleton()) {
+            if (auto* form = dataHandler->LookupForm(a_localID, a_plugin)) {
+                out = form->As<T>();
+                how = out ? std::format("{:08X} ({}|{:06X})", out->GetFormID(), a_plugin, a_localID)
+                          : std::string("WRONG FORM TYPE");
+            }
+        }
+
+        RecordFormLookup(out != nullptr);
+        if (!out) {
+            if (how.empty()) {
+                how = "MISSING";
+            }
+            logger::warn("Racials: could not resolve {} ({}|{:06X})", a_editorID, a_plugin, a_localID);
+        }
+
+        logger::debug("form: {} -> {}", a_editorID, how);
+        return out;
+    }
+
+    [[nodiscard]] bool IsReady();
+    [[nodiscard]] bool IsAvgInstalled();
+
+    [[nodiscard]] RE::Actor* Player();
+    [[nodiscard]] bool HasPerk(RE::Actor* a_actor, RE::BGSPerk* a_perk);
+    [[nodiscard]] const char* Who(RE::Actor* a_actor);
+    [[nodiscard]] float GetActorValuePercentage(RE::Actor* a_actor, RE::ActorValue a_av);
+    void CastOn(RE::SpellItem* a_spell, RE::Actor* a_caster, RE::TESObjectREFR* a_target);
+    void CastOnWithMagnitude(RE::SpellItem* a_spell, RE::Actor* a_caster, RE::TESObjectREFR* a_target,
+                             float a_magnitude);
+    void TriggerOnryoDread(RE::Actor* a_source);
+
+    [[nodiscard]] RE::HighProcessData* VoiceBlock(RE::Actor* a_actor);
+    [[nodiscard]] bool HasActiveEffectFrom(RE::Actor* a_actor, RE::MagicItem* a_spell);
+    [[nodiscard]] float ActiveEffectRemainingFraction(RE::Actor* a_actor, RE::MagicItem* a_spell);
+    void DispelEffectsFrom(RE::Actor* a_actor, RE::MagicItem* a_spell);
+    [[nodiscard]] bool ActorMatchesList(RE::Actor* a_actor, RE::BGSListForm* a_list);
+
+    [[nodiscard]] RE::BGSKeyword* WeapTypeBow();
+    [[nodiscard]] RE::BGSKeyword* WeapTypeSword();
+
+    // Resolves one AVG extra value by name and turns kTotal into kNone
+    [[nodiscard]] RE::ActorValue ResolveExtraValue(const char* a_name);
+    [[nodiscard]] std::int32_t GetStacks(RE::Actor* a_actor, RE::ActorValue a_av);
+    void SetStacks(RE::Actor* a_actor, RE::ActorValue a_av, std::int32_t a_value, std::int32_t a_max,
+                   const char* a_counter, const char* a_why);
+    void BumpStacks(RE::Actor* a_actor, RE::ActorValue a_av, std::int32_t a_max, const char* a_counter,
+                    const char* a_why);
+    void WakeOutOfCombat();
+}
+
+namespace Racials::Nord
+{
+    void LoadForms();
+    bool ResolveExtraValues(bool a_avgPresent);
+    void OnGameLoaded();
+    void OnTick(RE::Actor* a_player);
+    void OnCombatTick(RE::Actor* a_player);
+    void OnOutOfCombatTick(RE::Actor* a_player, float a_peaceFor);
+    [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
+    void DecayStep(RE::Actor* a_player);
+    void OnLeaveCombat(RE::Actor* a_actor);
+    void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnHitTaken(const Internal::IncomingHitContext& a_hit);
+    void OnPlayerKill(RE::Actor* a_player);
+    [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
+    void DebugSetStacks(std::int32_t a_value);
+    [[nodiscard]] std::int32_t Stacks(RE::Actor* a_player);
+}
+
+namespace Racials::Argonian
+{
+    void LoadForms();
+    bool ResolveExtraValues(bool a_avgPresent);
+    void OnGameLoaded();
+    void OnCombatTick(RE::Actor* a_player);
+    void OnOutOfCombatTick(RE::Actor* a_player, float a_peaceFor);
+    [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
+    void DecayStep(RE::Actor* a_player);
+    void OnLeaveCombat(RE::Actor* a_actor);
+    void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnHitTaken(const Internal::IncomingHitContext& a_hit);
+    void OnEquip(const Internal::EquipContext& a_equip);
+    void OnSpellCast(const Internal::SpellCastContext& a_cast);
+    void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply);
+    [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
+    void DebugSetStacks(std::int32_t a_value);
+}
+
+namespace Racials::Altmer
+{
+    void LoadForms();
+    bool ResolveExtraValues(bool a_avgPresent);
+    void OnGameLoaded();
+    void OnTick(RE::Actor* a_player);
+    [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
+    void DecayStep(RE::Actor* a_player);
+    void OnLeaveCombat(RE::Actor* a_actor);
+    void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnSpellCast(const Internal::SpellCastContext& a_cast);
+    void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply);
+    [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
+    void DebugSetStacks(std::int32_t a_value);
+}
+
+namespace Racials::Dunmer
+{
+    void LoadForms();
+    bool ResolveExtraValues(bool a_avgPresent);
+    void OnGameLoaded();
+    void OnTick(RE::Actor* a_player);
+    void OnCombatTick(RE::Actor* a_player);
+    void OnOutOfCombatTick(RE::Actor* a_player, float a_peaceFor);
+    [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
+    void DecayStep(RE::Actor* a_player);
+    void OnLeaveCombat(RE::Actor* a_actor);
+    void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnHitTaken(const Internal::IncomingHitContext& a_hit);
+    void OnPlayerKill(RE::Actor* a_player);
+    void OnSpellCast(const Internal::SpellCastContext& a_cast);
+    void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply);
+    [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
+    void DebugSetStacks(std::int32_t a_value);
+}
+
+namespace Racials::Imperial
+{
+    void LoadForms();
+    bool ResolveExtraValues(bool a_avgPresent);
+    void OnGameLoaded();
+    [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
+    void DecayStep(RE::Actor* a_player);
+    void OnLeaveCombat(RE::Actor* a_actor);
+    void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnHitTaken(const Internal::IncomingHitContext& a_hit);
+    [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
+    void DebugSetStacks(std::int32_t a_value);
+}
+
+namespace Racials::Khajiit
+{
+    void LoadForms();
+    bool ResolveExtraValues(bool a_avgPresent);
+    void OnGameLoaded();
+    [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
+    void DecayStep(RE::Actor* a_player);
+    void OnLeaveCombat(RE::Actor* a_actor);
+    void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnPlayerDodge(RE::Actor* a_player);
+    void OnPlayerDying(RE::Actor* a_player, RE::Actor* a_victim);
+    [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
+    void DebugSetStacks(std::int32_t a_value);
+}
+
+namespace Racials::Breton
+{
+    void LoadForms();
+    bool ResolveExtraValues(bool a_avgPresent);
+    void Register();
+    void OnGameLoaded();
+    void OnTick(RE::Actor* a_player);
+    void OnLeaveCombat(RE::Actor* a_actor);
+    void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnHitTaken(const Internal::IncomingHitContext& a_hit);
+    void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply);
+    [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
+    void DebugSetStacks(std::int32_t a_value);
+}
+
+namespace Racials::Orsimer
+{
+    void LoadForms();
+    bool ResolveExtraValues(bool a_avgPresent);
+    void Register();
+    void OnGameLoaded();
+    void OnOutOfCombatTick(RE::Actor* a_player, bool a_firstPeaceFrame);
+    [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
+    void DecayStep(RE::Actor* a_player);
+    void OnLeaveCombat(RE::Actor* a_actor);
+    void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnHitTaken(const Internal::IncomingHitContext& a_hit);
+    [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
+    [[nodiscard]] bool PrecisionDriving();
+    [[nodiscard]] float BloodthirstDamageShare();
+    void DebugSetStacks(std::int32_t a_value);
+}
+
+namespace Racials::Redguard
+{
+    void LoadForms();
+    void ResolveExtraValues(bool a_avgPresent);
+    void OnGameLoaded();
+    void SyncDodgeCost(RE::Actor* a_player);
+    void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnPlayerDodge(RE::Actor* a_player);
+    void OnEquip(const Internal::EquipContext& a_equip);
+    [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
+    [[nodiscard]] bool ShehaiActive();
+    [[nodiscard]] ShehaiTuning& Shehai();
+    void LoadShehaiTuning();
+}
+
+namespace Racials::Bosmer
+{
+    void LoadForms();
+    bool ResolveExtraValues(bool a_avgPresent);
+    void OnGameLoaded();
+    [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
+    void DecayStep(RE::Actor* a_player);
+    void OnLeaveCombat(RE::Actor* a_actor);
+    void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnEquip(const Internal::EquipContext& a_equip);
+    void ClearOathPenalty();
+    [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
+    void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
+    void DebugSetStacks(std::int32_t a_value);
+}

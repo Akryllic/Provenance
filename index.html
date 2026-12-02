@@ -1,0 +1,2811 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Provenance 2.0 - Interactive Stat &amp; Matrix Explorer</title>
+  <meta name="description" content="Compare all ten Skyrim races in Provenance 2.0: base attributes, regeneration, vampire deltas, physical profiles, skills, level-up spreads, reactive loops, and Standalone vs. Paths of Empyrean mastery exits.">
+  <meta property="og:title" content="Provenance 2.0 - Interactive Stat &amp; Matrix Explorer">
+  <meta property="og:description" content="A roleplay focused Skyrim race overhaul where every bloodline's strength breeds its own vulnerability and mastery.">
+  <meta property="og:image" content="https://akryllic.github.io/Provenance/docs/web/provenance-hero-art.jpg">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Montserrat:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-canvas: #060b10;
+      --bg-panel: #091017;
+      --bg-elevated: #0e1823;
+      --bg-card: #0a121b;
+      --bg-track: #05090e;
+      --text-primary: #f2f8fb;
+      --text-secondary: #a4b5c2;
+      --text-dim: #6f8290;
+      --cyan: #00d4f5;
+      --cyan-soft: #6fd4e8;
+      --cyan-muted: #02a6c1;
+      --cyan-deep: #082f3a;
+      --cyan-tint: rgba(0, 212, 245, 0.08);
+      --cyan-border: rgba(0, 212, 245, 0.34);
+      --gold: #d9b866;
+      --gold-bright: #e4c67a;
+      --gold-deep: #98702e;
+      --gold-tint: rgba(217, 184, 102, 0.09);
+      --gold-border: rgba(217, 184, 102, 0.38);
+      --danger: #e06666;
+      --danger-tint: rgba(224, 102, 102, 0.09);
+      --danger-border: rgba(224, 102, 102, 0.36);
+      --stat-h: #e9857a;
+      --stat-m: #5fb3e8;
+      --stat-s: #6fc98a;
+      --stat-carry: #dce7ef;
+      --border-subtle: rgba(164, 198, 218, 0.12);
+      --border-strong: rgba(164, 198, 218, 0.25);
+      --font-display: 'Barlow Condensed', 'Montserrat', sans-serif;
+      --font-sans: 'Montserrat', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      --font-mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', Consolas, monospace;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--bg-canvas);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 15px;
+      line-height: 1.58;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: clip;
+    }
+
+    body {
+      margin: 0;
+      padding: 0 0 3rem;
+      min-height: 100vh;
+      max-width: 100%;
+      overflow-x: clip;
+      background-color: var(--bg-canvas);
+      background-image:
+        radial-gradient(ellipse 80% 35% at 50% 0%, rgba(0, 212, 245, 0.07), transparent 70%),
+        radial-gradient(ellipse 60% 25% at 85% 8%, rgba(217, 184, 102, 0.05), transparent 65%);
+      color: var(--text-primary);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--cyan);
+      outline-offset: 2px;
+    }
+
+    a {
+      color: var(--cyan-soft);
+      text-decoration: none;
+    }
+
+    a:hover {
+      color: var(--cyan);
+    }
+
+    .top-bar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(6, 11, 16, 0.90);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border-subtle);
+    }
+
+    .top-bar-inner {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 0.6rem 1.25rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+    }
+
+    .brand-lockup {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+      color: var(--text-primary);
+    }
+
+    .brand-diamond {
+      width: 14px;
+      height: 14px;
+      color: var(--cyan);
+      flex-shrink: 0;
+    }
+
+    .brand-title {
+      font-family: var(--font-display);
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: 0.22em;
+      text-transform: uppercase;
+      color: var(--text-primary);
+    }
+
+    .version-chip {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--gold-bright);
+      background: var(--gold-tint);
+      border: 1px solid var(--gold-border);
+      padding: 0.14rem 0.45rem;
+    }
+
+    .top-nav {
+      display: flex;
+      align-items: center;
+      gap: 1.15rem;
+      flex-wrap: wrap;
+    }
+
+    .top-nav a {
+      font-family: var(--font-display);
+      font-size: 0.95rem;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+      transition: color 0.15s ease;
+    }
+
+    .top-nav a:hover {
+      color: var(--cyan);
+    }
+
+    .top-nav a.nav-ext {
+      color: var(--gold);
+    }
+
+    .top-nav a.nav-ext:hover {
+      color: var(--gold-bright);
+    }
+
+    .page-shell {
+      width: 100%;
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 1.25rem 1.25rem 0;
+    }
+
+    .hero-frame {
+      position: relative;
+      overflow: hidden;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-top: 2px solid var(--cyan);
+      min-height: 410px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+      align-items: center;
+      margin-bottom: 1.4rem;
+    }
+
+    .hero-art-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: hidden;
+    }
+
+    .hero-art-img {
+      position: absolute;
+      top: 0;
+      right: 0;
+      height: 100%;
+      width: 65%;
+      object-fit: cover;
+      object-position: center 8%;
+      opacity: 0.90;
+      /* Fade the thumbnail crop's white left edge into the slate panel */
+      -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.36) 16%, rgba(0, 0, 0, 0.92) 40%, #000 70%);
+      mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, 0.36) 16%, rgba(0, 0, 0, 0.92) 40%, #000 70%);
+    }
+
+    .hero-art-layer::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(90deg, #091017 0%, rgba(9, 16, 23, 0.95) 35%, rgba(9, 16, 23, 0.48) 54%, rgba(9, 16, 23, 0.08) 82%, rgba(9, 16, 23, 0.38) 100%),
+        linear-gradient(180deg, rgba(9, 16, 23, 0.18) 0%, transparent 22%, transparent 74%, rgba(9, 16, 23, 0.92) 100%);
+    }
+
+    .hero-content {
+      position: relative;
+      z-index: 2;
+      padding: 2rem 2rem 2rem 2.25rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.95rem;
+    }
+
+    .hero-eyebrow {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--cyan-soft);
+    }
+
+    .hero-eyebrow .sep {
+      color: var(--gold);
+    }
+
+    .hero-masthead-wrap {
+      margin: -0.25rem 0 -0.2rem -1.2rem;
+      max-width: 580px;
+    }
+
+    .hero-masthead-img {
+      display: block;
+      width: 100%;
+      height: auto;
+      filter: drop-shadow(0 6px 18px rgba(0, 0, 0, 0.65));
+    }
+
+    .hero-subtitle-gold {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 1.02rem;
+      font-weight: 600;
+      letter-spacing: 0.17em;
+      text-transform: uppercase;
+      background: linear-gradient(90deg, #e4c67a 0%, #c09850 55%, #e4c67a 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    .hero-tagline {
+      margin: 0;
+      font-size: 0.98rem;
+      color: var(--text-secondary);
+      max-width: 52ch;
+      line-height: 1.62;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.65rem;
+      padding-top: 0.2rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-family: var(--font-display);
+      font-size: 0.96rem;
+      font-weight: 700;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+      padding: 0.62rem 1.2rem;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .btn-cyan {
+      background: var(--cyan-deep);
+      border-color: var(--cyan);
+      color: var(--text-primary);
+    }
+
+    .btn-cyan:hover {
+      background: #0d4555;
+      color: #ffffff;
+    }
+
+    .btn-gold {
+      background: var(--gold-tint);
+      border-color: var(--gold-border);
+      color: var(--gold-bright);
+    }
+
+    .btn-gold:hover {
+      background: rgba(217, 184, 102, 0.18);
+      border-color: var(--gold-bright);
+      color: #fff4d2;
+    }
+
+    .btn-ghost {
+      background: rgba(9, 16, 23, 0.72);
+      border-color: var(--border-strong);
+      color: var(--text-secondary);
+    }
+
+    .btn-ghost:hover {
+      border-color: var(--cyan-soft);
+      color: var(--text-primary);
+    }
+
+    .stat-strip {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 0.85rem;
+      margin-bottom: 1.5rem;
+    }
+
+    .stat-tile {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-top: 2px solid var(--cyan-muted);
+      padding: 0.9rem 1.05rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.2rem;
+    }
+
+    .stat-tile.is-gold {
+      border-top-color: var(--gold);
+    }
+
+    .stat-number {
+      font-family: var(--font-display);
+      font-size: 1.85rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--text-primary);
+      line-height: 1.05;
+    }
+
+    .stat-caption {
+      font-size: 0.72rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--cyan-soft);
+    }
+
+    .stat-tile.is-gold .stat-caption {
+      color: var(--gold);
+    }
+
+    .stat-sub {
+      font-size: 0.78rem;
+      color: var(--text-dim);
+      margin-top: 0.1rem;
+    }
+
+    .section-divider {
+      display: block;
+      width: 100%;
+      max-width: 900px;
+      height: auto;
+      margin: 1.8rem auto 0.65rem;
+      opacity: 0.9;
+    }
+
+    .section-banner-wrap {
+      text-align: center;
+      margin-bottom: 1rem;
+    }
+
+    .section-banner-img {
+      display: block;
+      width: 100%;
+      max-width: 780px;
+      height: auto;
+      margin: 0 auto;
+    }
+
+    .section-banner-sub {
+      margin: 0.35rem auto 0;
+      font-size: 0.86rem;
+      color: var(--text-secondary);
+      max-width: 68ch;
+    }
+
+    .picker-section {
+      margin-bottom: 1.25rem;
+    }
+
+    .race-tablist {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 0.55rem;
+    }
+
+    .race-tab {
+      appearance: none;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-top: 2px solid transparent;
+      padding: 0.68rem 0.78rem;
+      text-align: left;
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      cursor: pointer;
+      transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 0.5rem;
+      width: 100%;
+    }
+
+    .race-tab:hover {
+      background: var(--bg-elevated);
+      border-color: var(--border-strong);
+    }
+
+    .race-tab[aria-selected="true"] {
+      background: linear-gradient(180deg, rgba(8, 47, 58, 0.58) 0%, var(--bg-elevated) 100%);
+      border-color: var(--cyan-border);
+      border-top: 2px solid var(--cyan);
+      box-shadow: 0 0 18px rgba(0, 212, 245, 0.10);
+    }
+
+    .race-tab-top {
+      display: flex;
+      align-items: flex-start;
+      gap: 0.55rem;
+    }
+
+    .race-tab-icon {
+      width: 21px;
+      height: 21px;
+      flex-shrink: 0;
+      color: var(--cyan);
+      margin-top: 0.1rem;
+    }
+
+    .race-tab-titles {
+      min-width: 0;
+      flex: 1;
+    }
+
+    .race-tab-name {
+      display: block;
+      font-family: var(--font-display);
+      font-size: 1.1rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--text-primary);
+      line-height: 1.1;
+    }
+
+    .race-tab[aria-selected="true"] .race-tab-name {
+      color: var(--cyan);
+    }
+
+    .race-tab-kit {
+      display: block;
+      font-size: 0.74rem;
+      color: var(--text-secondary);
+      line-height: 1.3;
+      margin-top: 0.15rem;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .tab-sparkbars {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 3px;
+    }
+
+    .tab-spark-track {
+      height: 3px;
+      background: var(--bg-track);
+      overflow: hidden;
+    }
+
+    .tab-spark-fill-h { height: 100%; background: var(--stat-h); }
+    .tab-spark-fill-m { height: 100%; background: var(--stat-m); }
+    .tab-spark-fill-s { height: 100%; background: var(--stat-s); }
+
+    .detail-panel {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border-strong);
+      border-top: 2px solid var(--cyan);
+      padding: 1.35rem;
+      margin-bottom: 1.5rem;
+      display: grid;
+      grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr);
+      gap: 1.15rem 1.4rem;
+      align-items: start;
+    }
+
+    .detail-left-col {
+      display: flex;
+      flex-direction: column;
+      gap: 0.95rem;
+      min-width: 0;
+    }
+
+    .detail-right-col {
+      display: flex;
+      flex-direction: column;
+      gap: 0.85rem;
+      min-width: 0;
+    }
+
+    .race-banner-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      padding: 0.85rem 1rem 0.95rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .race-banner-strip {
+      display: block;
+      width: 100%;
+      max-width: 720px;
+      height: auto;
+      margin-left: -0.5rem;
+    }
+
+    .race-kit-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.35rem 1rem;
+      padding-left: 0.15rem;
+    }
+
+    .detail-kit-title {
+      font-family: var(--font-display);
+      font-size: 1.3rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--cyan-soft);
+      margin: 0;
+    }
+
+    .detail-epigraph {
+      margin: 0;
+      font-size: 0.9rem;
+      font-style: italic;
+      color: var(--gold);
+    }
+
+    .innate-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem;
+      padding-top: 0.15rem;
+    }
+
+    .innate-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      font-size: 0.74rem;
+      font-weight: 600;
+      color: var(--text-primary);
+      background: rgba(8, 47, 58, 0.55);
+      border: 1px solid var(--cyan-border);
+      padding: 0.22rem 0.58rem;
+    }
+
+    .innate-pill.is-gold {
+      color: var(--gold-bright);
+      background: var(--gold-tint);
+      border-color: var(--gold-border);
+    }
+
+    .callout-ability {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--cyan);
+      padding: 1rem 1.15rem;
+      font-size: 0.94rem;
+      color: var(--text-secondary);
+      line-height: 1.66;
+    }
+
+    .callout-ability strong {
+      color: var(--text-primary);
+      font-weight: 700;
+    }
+
+    .callout-touch {
+      background: var(--gold-tint);
+      border: 1px solid var(--gold-border);
+      border-left: 3px solid var(--gold);
+      padding: 0.75rem 1.05rem;
+      font-size: 0.88rem;
+      color: var(--gold-bright);
+      line-height: 1.55;
+    }
+
+    .callout-touch strong {
+      color: #fff2cc;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      font-family: var(--font-display);
+      font-size: 0.98rem;
+      margin-right: 0.3rem;
+    }
+
+    .callout-drawback {
+      background: var(--danger-tint);
+      border: 1px solid var(--danger-border);
+      border-left: 3px solid var(--danger);
+      padding: 0.95rem 1.15rem;
+      font-size: 0.93rem;
+      color: #f3c4c4;
+      line-height: 1.62;
+    }
+
+    .callout-drawback-label {
+      display: inline-block;
+      font-family: var(--font-display);
+      font-size: 0.98rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--danger);
+      margin-right: 0.4rem;
+    }
+
+    .callout-drawback strong {
+      color: #ffffff;
+    }
+
+    .info-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      padding: 0.95rem 1.1rem;
+    }
+
+    .overcoming-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--cyan-muted);
+      padding: 1rem 1.15rem;
+    }
+
+    .card-heading {
+      font-family: var(--font-display);
+      font-size: 0.96rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.16em;
+      color: var(--cyan-soft);
+      margin: 0 0 0.72rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+    }
+
+    .card-heading-note {
+      font-family: var(--font-mono);
+      font-size: 0.7rem;
+      font-weight: 500;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-dim);
+    }
+
+    .seg-toggle {
+      display: inline-flex;
+      background: var(--bg-track);
+      border: 1px solid var(--border-strong);
+      padding: 2px;
+      gap: 2px;
+    }
+
+    .seg-btn {
+      appearance: none;
+      background: transparent;
+      border: none;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 0.69rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 0.28rem 0.6rem;
+      cursor: pointer;
+      transition: background-color 0.14s ease, color 0.14s ease;
+    }
+
+    .seg-btn:hover {
+      color: var(--text-primary);
+    }
+
+    .seg-btn[aria-pressed="true"] {
+      background: var(--cyan-deep);
+      color: var(--cyan);
+      box-shadow: inset 0 0 0 1px var(--cyan-border);
+    }
+
+    .seg-btn.is-gold[aria-pressed="true"] {
+      background: rgba(217, 184, 102, 0.16);
+      color: var(--gold-bright);
+      box-shadow: inset 0 0 0 1px var(--gold-border);
+    }
+
+    .seg-btn.is-vamp[aria-pressed="true"] {
+      background: rgba(224, 102, 102, 0.18);
+      color: #f6b0b0;
+      box-shadow: inset 0 0 0 1px var(--danger-border);
+    }
+
+    .exit-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.7rem;
+    }
+
+    .exit-item {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      padding: 0.72rem 0.85rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.36rem;
+    }
+
+    .exit-item-title {
+      font-size: 0.88rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .exit-row {
+      display: flex;
+      align-items: baseline;
+      gap: 0.5rem;
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+      line-height: 1.48;
+    }
+
+    .exit-badge {
+      flex-shrink: 0;
+      font-family: var(--font-mono);
+      font-size: 0.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 0.12rem 0.42rem;
+      border: 1px solid transparent;
+    }
+
+    .badge-bypass {
+      color: var(--gold-bright);
+      background: var(--gold-tint);
+      border-color: var(--gold-border);
+    }
+
+    .badge-standalone {
+      color: var(--cyan-soft);
+      background: var(--cyan-tint);
+      border-color: var(--cyan-border);
+    }
+
+    .badge-poe {
+      color: #c5b4f5;
+      background: rgba(162, 134, 240, 0.11);
+      border-color: rgba(162, 134, 240, 0.38);
+    }
+
+    .badge-both {
+      color: #8ee0b4;
+      background: rgba(111, 201, 138, 0.10);
+      border-color: rgba(111, 201, 138, 0.35);
+    }
+
+    .variant-bar {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      padding: 0.62rem 0.9rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.6rem;
+      flex-wrap: wrap;
+    }
+
+    .variant-label {
+      font-family: var(--font-display);
+      font-size: 0.92rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-secondary);
+    }
+
+    .stat-bars-group {
+      display: grid;
+      gap: 0.55rem;
+    }
+
+    .stat-row,
+    .carry-row,
+    .regen-row {
+      display: grid;
+      grid-template-columns: 100px 46px 1fr;
+      align-items: center;
+      gap: 0.55rem;
+    }
+
+    .stat-label {
+      font-family: var(--font-display);
+      font-weight: 700;
+      font-size: 0.88rem;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--text-secondary);
+      display: inline-flex;
+      align-items: center;
+      gap: 0.42rem;
+      white-space: nowrap;
+    }
+
+    .stat-pip {
+      width: 7px;
+      height: 7px;
+      transform: rotate(45deg);
+      flex-shrink: 0;
+    }
+
+    .pip-h { background: var(--stat-h); }
+    .pip-m { background: var(--stat-m); }
+    .pip-s { background: var(--stat-s); }
+    .pip-c { background: var(--stat-carry); }
+
+    .stat-value {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: var(--text-primary);
+      text-align: right;
+    }
+
+    .stat-track {
+      height: 11px;
+      background: var(--bg-track);
+      border: 1px solid var(--border-subtle);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .stat-track-scaled::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: linear-gradient(
+        to right,
+        transparent calc(25% - 1px),
+        rgba(255, 255, 255, 0.08) 25%,
+        transparent calc(25% + 1px),
+        transparent calc(50% - 1px),
+        rgba(255, 255, 255, 0.14) 50%,
+        transparent calc(50% + 1px),
+        transparent calc(75% - 1px),
+        rgba(255, 255, 255, 0.08) 75%,
+        transparent calc(75% + 1px)
+      );
+      pointer-events: none;
+    }
+
+    .stat-fill {
+      height: 100%;
+      transition: width 0.24s ease;
+    }
+
+    .stat-fill-health { background: var(--stat-h); }
+    .stat-fill-magicka { background: var(--stat-m); }
+    .stat-fill-stamina { background: var(--stat-s); }
+    .carry-fill { height: 100%; background: var(--stat-carry); transition: width 0.24s ease; }
+
+    .scale-ticks {
+      display: grid;
+      grid-template-columns: 100px 46px 1fr;
+      gap: 0.55rem;
+      margin-top: 0.3rem;
+    }
+
+    .scale-ticks-labels {
+      grid-column: 3;
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 0.67rem;
+      color: var(--text-dim);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .vessel-note {
+      margin-top: 0.55rem;
+      padding: 0.4rem 0.62rem;
+      background: rgba(95, 179, 232, 0.10);
+      border: 1px solid rgba(95, 179, 232, 0.32);
+      font-size: 0.78rem;
+      color: #b7def7;
+    }
+
+    .vampire-delta-note {
+      margin-top: 0.5rem;
+      font-size: 0.76rem;
+      color: #f3b5b5;
+    }
+
+    .levelup-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.45rem;
+      margin-bottom: 0.5rem;
+    }
+
+    .levelup-pill {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      padding: 0.42rem 0.58rem;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .levelup-attr {
+      font-family: var(--font-display);
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+    }
+
+    .levelup-val {
+      font-family: var(--font-mono);
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .levelup-split-bar {
+      height: 7px;
+      overflow: hidden;
+      display: flex;
+      gap: 2px;
+      background: var(--bg-track);
+    }
+
+    .split-seg-h { background: var(--stat-h); height: 100%; transition: width 0.24s ease; }
+    .split-seg-m { background: var(--stat-m); height: 100%; transition: width 0.24s ease; }
+    .split-seg-s { background: var(--stat-s); height: 100%; transition: width 0.24s ease; }
+
+    .regen-bars-group {
+      display: grid;
+      gap: 0.45rem;
+    }
+
+    .regen-track {
+      height: 8px;
+      background: var(--bg-track);
+      border: 1px solid var(--border-subtle);
+      overflow: hidden;
+    }
+
+    .regen-fill {
+      height: 100%;
+      transition: width 0.24s ease;
+    }
+
+    #detail-regen-bars .regen-row:nth-child(1) .regen-fill { background: var(--stat-h); }
+    #detail-regen-bars .regen-row:nth-child(2) .regen-fill { background: var(--stat-m); }
+    #detail-regen-bars .regen-row:nth-child(3) .regen-fill { background: var(--stat-s); }
+
+    .physical-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.5rem;
+    }
+
+    .physical-cell {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      padding: 0.48rem 0.62rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.14rem;
+    }
+
+    .physical-k {
+      font-family: var(--font-display);
+      font-size: 0.74rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--text-dim);
+    }
+
+    .physical-v {
+      font-family: var(--font-mono);
+      font-size: 0.86rem;
+      font-weight: 700;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .skills-columns {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 0.85rem;
+    }
+
+    .skill-group-label {
+      font-family: var(--font-display);
+      font-size: 0.88rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--cyan-soft);
+      margin: 0 0 0.48rem;
+    }
+
+    .tag-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.38rem;
+    }
+
+    .skill-tag {
+      display: inline-flex;
+      align-items: center;
+      padding: 0.24rem 0.56rem;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+
+    .skill-tag-major {
+      background: rgba(8, 47, 58, 0.52);
+      border: 1px solid var(--cyan-border);
+      color: var(--text-primary);
+    }
+
+    .skill-tag-minor {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      color: var(--text-secondary);
+    }
+
+    .compare-section {
+      margin-bottom: 1.5rem;
+    }
+
+    .section-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 0.65rem 1rem;
+      margin-bottom: 0.8rem;
+    }
+
+    .section-hint {
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+    }
+
+    .table-wrapper {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-strong);
+      overflow-x: auto;
+    }
+
+    .compare-table {
+      width: 100%;
+      border-collapse: collapse;
+      text-align: left;
+      font-size: 0.86rem;
+      min-width: 780px;
+    }
+
+    .compare-table th,
+    .compare-table td {
+      padding: 0.6rem 0.75rem;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: middle;
+    }
+
+    .compare-table thead th {
+      background: var(--bg-elevated);
+      font-family: var(--font-display);
+      font-size: 0.88rem;
+      font-weight: 700;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--cyan-soft);
+      border-bottom: 1px solid var(--cyan-border);
+      white-space: nowrap;
+      padding: 0;
+    }
+
+    .sort-btn {
+      appearance: none;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font: inherit;
+      letter-spacing: inherit;
+      text-transform: inherit;
+      cursor: pointer;
+      width: 100%;
+      padding: 0.68rem 0.75rem;
+      display: inline-flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.35rem;
+      text-align: left;
+    }
+
+    .sort-btn:hover,
+    .compare-table thead th[aria-sort="ascending"] .sort-btn,
+    .compare-table thead th[aria-sort="descending"] .sort-btn {
+      background: var(--bg-panel);
+      color: var(--text-primary);
+    }
+
+    .sort-indicator {
+      display: inline-block;
+      font-size: 0.68rem;
+      color: var(--cyan);
+      min-width: 0.75rem;
+      text-align: center;
+    }
+
+    .compare-table tbody tr {
+      transition: background-color 0.12s ease;
+    }
+
+    .compare-table tbody tr:hover {
+      background: rgba(14, 24, 35, 0.9);
+    }
+
+    .compare-table tbody tr.is-active-race {
+      background: rgba(8, 47, 58, 0.38);
+    }
+
+    .compare-table tbody tr.is-active-race td:first-child {
+      border-left: 3px solid var(--cyan);
+    }
+
+    .compare-table tbody tr:last-child td {
+      border-bottom: none;
+    }
+
+    .race-link-btn {
+      appearance: none;
+      background: none;
+      border: none;
+      padding: 0.12rem 0;
+      font-family: var(--font-display);
+      font-size: 1rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.12em;
+      color: var(--text-primary);
+      cursor: pointer;
+      text-align: left;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+    }
+
+    .race-link-btn:hover {
+      color: var(--cyan);
+    }
+
+    .race-mini-svg {
+      width: 16px;
+      height: 16px;
+      color: var(--cyan);
+      flex-shrink: 0;
+    }
+
+    .matrix-stat-cell {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      min-width: 68px;
+    }
+
+    .matrix-val {
+      display: block;
+      font-weight: 700;
+      color: var(--text-primary);
+      line-height: 1.15;
+      margin-bottom: 4px;
+      white-space: nowrap;
+    }
+
+    .matrix-val-note {
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--gold-bright);
+      margin-left: 0.2rem;
+    }
+
+    .matrix-mini-track {
+      height: 4px;
+      background: var(--bg-track);
+      overflow: hidden;
+      width: 54px;
+    }
+
+    .matrix-mini-fill {
+      height: 100%;
+    }
+
+    .total-badge {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      color: var(--gold-bright);
+      background: var(--gold-tint);
+      border: 1px solid var(--gold-border);
+      padding: 0.12rem 0.5rem;
+    }
+
+    .mono-cell {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-primary);
+      white-space: nowrap;
+    }
+
+    .mono-muted {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+
+    .systems-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 1rem;
+      margin-bottom: 1.4rem;
+    }
+
+    .system-card {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--cyan-muted);
+      padding: 1.15rem 1.25rem;
+    }
+
+    .system-card.is-gold {
+      border-left-color: var(--gold);
+    }
+
+    .system-card h3 {
+      font-family: var(--font-display);
+      font-size: 1.1rem;
+      font-weight: 700;
+      letter-spacing: 0.15em;
+      text-transform: uppercase;
+      color: var(--cyan-soft);
+      margin: 0 0 0.6rem;
+    }
+
+    .system-card.is-gold h3 {
+      color: var(--gold-bright);
+    }
+
+    .system-card p {
+      margin: 0 0 0.6rem;
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      line-height: 1.62;
+    }
+
+    .system-card p:last-child {
+      margin-bottom: 0;
+    }
+
+    .system-list {
+      margin: 0.35rem 0 0;
+      padding-left: 1.1rem;
+      display: grid;
+      gap: 0.42rem;
+      font-size: 0.88rem;
+      color: var(--text-secondary);
+    }
+
+    .system-list li::marker {
+      color: var(--cyan);
+    }
+
+    .system-card.is-gold .system-list li::marker {
+      color: var(--gold);
+    }
+
+    .system-list strong {
+      color: var(--text-primary);
+    }
+
+    .code-chip {
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--cyan-soft);
+      background: var(--bg-track);
+      border: 1px solid var(--border-subtle);
+      padding: 0.08rem 0.35rem;
+    }
+
+    .closing-strip {
+      background: var(--bg-panel);
+      border: 1px solid var(--border-strong);
+      border-top: 2px solid var(--gold);
+      padding: 1.85rem 1.5rem;
+      text-align: center;
+      margin-top: 1.6rem;
+      margin-bottom: 1.4rem;
+    }
+
+    .closing-title {
+      font-family: var(--font-display);
+      font-size: 1.65rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.18em;
+      color: var(--text-primary);
+      margin: 0 0 0.45rem;
+    }
+
+    .closing-sub {
+      margin: 0 auto 1.25rem;
+      font-size: 0.9rem;
+      color: var(--text-secondary);
+      max-width: 58ch;
+    }
+
+    .closing-actions {
+      display: flex;
+      justify-content: center;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+    }
+
+    .poster-footer {
+      text-align: center;
+      padding-top: 1.15rem;
+      border-top: 1px solid var(--border-subtle);
+      color: var(--text-dim);
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .poster-footer p {
+      margin: 0;
+    }
+
+    @media (max-width: 1020px) {
+      .hero-frame {
+        grid-template-columns: 1fr;
+        min-height: 360px;
+      }
+
+      .hero-art-img {
+        width: 100%;
+        opacity: 0.34;
+        -webkit-mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 70%, transparent 100%);
+        mask-image: linear-gradient(180deg, rgba(0, 0, 0, 0.85) 0%, rgba(0, 0, 0, 0.4) 70%, transparent 100%);
+      }
+
+      .hero-art-layer::after {
+        background: linear-gradient(180deg, rgba(9, 16, 23, 0.55) 0%, rgba(9, 16, 23, 0.88) 70%, #091017 100%);
+      }
+
+      .detail-panel {
+        grid-template-columns: 1fr;
+      }
+
+      .systems-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .race-tablist {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .stat-strip {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 640px) {
+      .top-bar-inner {
+        padding: 0.55rem 0.75rem;
+        gap: 0.5rem;
+      }
+
+      .top-nav {
+        gap: 0.65rem;
+      }
+
+      .top-nav a {
+        font-size: 0.82rem;
+        letter-spacing: 0.1em;
+      }
+
+      .page-shell {
+        padding: 0.85rem 0.65rem 0;
+      }
+
+      .hero-content {
+        padding: 1.25rem 1rem;
+      }
+
+      .hero-masthead-wrap {
+        margin: 0;
+      }
+
+      .hero-subtitle-gold {
+        font-size: 0.92rem;
+        letter-spacing: 0.11em;
+      }
+
+      .race-banner-strip {
+        margin-left: 0;
+      }
+
+      .detail-panel {
+        padding: 0.95rem 0.8rem;
+      }
+
+      .levelup-grid,
+      .skills-columns,
+      .physical-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .stat-row,
+      .carry-row,
+      .regen-row,
+      .scale-ticks {
+        grid-template-columns: 84px 40px 1fr;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .race-tablist,
+      .stat-strip {
+        grid-template-columns: 1fr;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="top-bar">
+    <div class="top-bar-inner">
+      <a href="#top" class="brand-lockup">
+        <svg class="brand-diamond" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <polygon points="12,2 21,12 12,22 3,12"></polygon>
+          <polygon points="12,7 16,12 12,17 8,12" fill="currentColor"></polygon>
+        </svg>
+        <span class="brand-title">Provenance</span>
+        <span class="version-chip">2.0</span>
+      </a>
+      <nav class="top-nav" aria-label="Page sections">
+        <a href="#races">Ten Races</a>
+        <a href="#compare">Compare Matrix</a>
+        <a href="#settings">FLICK &amp; HUD</a>
+        <a href="#requirements">Requirements</a>
+        <a href="https://github.com/Akryllic/Provenance" class="nav-ext" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/Akryllic/Provenance/wiki" class="nav-ext" target="_blank" rel="noopener">Wiki</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="page-shell" id="top">
+    <section class="hero-frame" aria-label="Provenance 2.0 overview">
+      <div class="hero-art-layer" aria-hidden="true">
+        <img
+          src="docs/web/provenance-hero-art.jpg"
+          alt=""
+          class="hero-art-img"
+          width="1200"
+          height="1075"
+        >
+      </div>
+      <div class="hero-content">
+        <div class="hero-eyebrow">
+          <span>Apodeictic</span>
+          <span class="sep">&loz;</span>
+          <span>Skyrim SE / AE 1.5.97 &middot; 1.6.1170 &middot; 1.7.104</span>
+        </div>
+        <div class="hero-masthead-wrap">
+          <img
+            src="docs/nexus/01-masthead.png"
+            alt="Provenance"
+            class="hero-masthead-img"
+            width="1060"
+            height="186"
+          >
+        </div>
+        <p class="hero-subtitle-gold">A Skyrim Race Overhaul &middot; Interactive Stat &amp; Matrix Explorer</p>
+        <p class="hero-tagline">
+          Every bloodline pairs a reactive combat loop with a real early-game vulnerability and clear mastery exits.
+          No Greater Powers, zero Papyrus polling, and full Standalone or Paths of Empyrean progression.
+        </p>
+        <div class="hero-actions">
+          <a href="#races" class="btn btn-cyan">Explore Ten Races</a>
+          <a href="#compare" class="btn btn-gold">Compare All Stats</a>
+          <a href="https://github.com/Akryllic/Provenance/wiki" class="btn btn-ghost" target="_blank" rel="noopener">Wiki</a>
+        </div>
+      </div>
+    </section>
+
+    <section class="stat-strip" aria-label="Key figures">
+      <div class="stat-tile">
+        <span class="stat-number">10 + 10</span>
+        <span class="stat-caption">Races &amp; Vampire Variants</span>
+        <span class="stat-sub">Distinct stats, regen, body scale &amp; kits</span>
+      </div>
+      <div class="stat-tile is-gold">
+        <span class="stat-number">30 pts</span>
+        <span class="stat-caption">Level-Up Attribute Spread</span>
+        <span class="stat-sub">Per-race H/M/S growth + [Default] fallback</span>
+      </div>
+      <div class="stat-tile">
+        <span class="stat-number">F7 / INI</span>
+        <span class="stat-caption">FLICK Menu &amp; Counter HUD</span>
+        <span class="stat-sub">Optional FLICK UI; full INI-only support</span>
+      </div>
+      <div class="stat-tile is-gold">
+        <span class="stat-number">Standalone</span>
+        <span class="stat-caption">+ Optional PoE ESL Patch</span>
+        <span class="stat-sub">Vanilla exits built in; PoE patch hooks perks</span>
+      </div>
+    </section>
+
+    <main>
+      <img src="docs/nexus/03-divider.png" alt="" class="section-divider" aria-hidden="true" width="900" height="22">
+      <div class="section-banner-wrap" id="races">
+        <img src="docs/nexus/header-the-ten-races.png" alt="The Ten Races" class="section-banner-img" width="900" height="70">
+        <p class="section-banner-sub">Select a bloodline to inspect its reactive loop, drawbacks, Standalone vs. Paths of Empyrean exits, living and vampire telemetry, and starting skills.</p>
+      </div>
+
+      <section class="picker-section" aria-label="Select a race">
+        <div class="race-tablist" role="tablist" aria-label="Playable races" id="race-tablist"></div>
+      </section>
+
+      <section
+        id="race-detail-panel"
+        class="detail-panel"
+        role="tabpanel"
+        aria-live="polite"
+        tabindex="-1"
+      >
+        <div class="detail-left-col">
+          <div class="race-banner-card">
+            <img
+              id="detail-race-banner"
+              src="docs/nexus/race-imperial.png"
+              alt="Imperial"
+              class="race-banner-strip"
+              width="840"
+              height="66"
+            >
+            <div class="race-kit-row">
+              <h2 class="detail-kit-title" id="detail-kit">Legion Discipline</h2>
+              <p class="detail-epigraph" id="detail-epigraph">Hold the line; break the counter.</p>
+            </div>
+            <div class="innate-pills" id="detail-innates"></div>
+          </div>
+
+          <div class="callout-ability" id="detail-ability"></div>
+
+          <div class="callout-touch" id="detail-touch" hidden></div>
+
+          <div class="callout-drawback" id="detail-drawback"></div>
+
+          <div class="overcoming-card">
+            <div class="card-heading">
+              <span>Mastery Exits &amp; Accommodations</span>
+              <div class="seg-toggle" role="group" aria-label="Mastery exit mode">
+                <button type="button" class="seg-btn" data-exit-mode="both" aria-pressed="true">Both</button>
+                <button type="button" class="seg-btn" data-exit-mode="standalone" aria-pressed="false">Standalone</button>
+                <button type="button" class="seg-btn is-gold" data-exit-mode="poe" aria-pressed="false">Paths of Empyrean</button>
+              </div>
+            </div>
+            <div class="exit-list" id="detail-exits"></div>
+          </div>
+        </div>
+
+        <div class="detail-right-col">
+          <div class="variant-bar">
+            <span class="variant-label" id="variant-status-label">Telemetry: Living Bloodline</span>
+            <div class="seg-toggle" role="group" aria-label="Living or Vampire stats">
+              <button type="button" class="seg-btn" data-variant="living" aria-pressed="true">Living</button>
+              <button type="button" class="seg-btn is-vamp" data-variant="vampire" aria-pressed="false">Vampire</button>
+            </div>
+          </div>
+
+          <div class="info-card">
+            <h3 class="card-heading">
+              <span>Base Attributes</span>
+              <span class="card-heading-note" id="detail-total-note">Total 325 &middot; 0-140 scale</span>
+            </h3>
+            <div class="stat-bars-group" id="detail-base-bars"></div>
+            <div class="scale-ticks" aria-hidden="true">
+              <div class="scale-ticks-labels">
+                <span>0</span>
+                <span>35</span>
+                <span>70</span>
+                <span>105</span>
+                <span>140</span>
+              </div>
+            </div>
+            <div class="vessel-note" id="detail-vessel-note" hidden></div>
+          </div>
+
+          <div class="info-card">
+            <h3 class="card-heading">
+              <span>Level-Up Gains</span>
+              <span class="card-heading-note">30 total (Provenance.ini)</span>
+            </h3>
+            <div class="levelup-grid" id="detail-levelup"></div>
+            <div class="levelup-split-bar" id="detail-levelup-bar" aria-hidden="true"></div>
+          </div>
+
+          <div class="info-card">
+            <h3 class="card-heading">
+              <span>Carry Weight</span>
+              <span class="card-heading-note" id="detail-carry-note">0-140 scale</span>
+            </h3>
+            <div class="carry-row">
+              <span class="stat-label"><span class="stat-pip pip-c" aria-hidden="true"></span>Carry</span>
+              <span class="stat-value" id="detail-carry">100</span>
+              <div class="stat-track stat-track-scaled" role="meter" aria-label="Carry weight" aria-valuemin="0" aria-valuemax="140" id="detail-carry-meter" aria-valuenow="100">
+                <div class="carry-fill" id="detail-carry-fill" style="width: 71.43%;"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="info-card">
+            <h3 class="card-heading">
+              <span>Base Regeneration</span>
+              <span class="card-heading-note" id="detail-regen-note">Living rate</span>
+            </h3>
+            <div class="regen-bars-group" id="detail-regen-bars"></div>
+            <div class="vampire-delta-note" id="detail-vamp-note" hidden></div>
+          </div>
+
+          <div class="info-card">
+            <h3 class="card-heading">
+              <span>Physical Profile</span>
+              <span class="card-heading-note">RACE DATA</span>
+            </h3>
+            <div class="physical-grid" id="detail-physical"></div>
+          </div>
+
+          <div class="info-card">
+            <div class="skills-columns">
+              <div>
+                <h3 class="skill-group-label">Major Skills (+10)</h3>
+                <ul class="tag-list" id="detail-major-skills"></ul>
+              </div>
+              <div>
+                <h3 class="skill-group-label">Minor Skills (+5)</h3>
+                <ul class="tag-list" id="detail-minor-skills"></ul>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <img src="docs/nexus/03-divider.png" alt="" class="section-divider" aria-hidden="true" width="900" height="22">
+      <section class="compare-section" id="compare" aria-label="Compare all races">
+        <div class="section-banner-wrap">
+          <img src="docs/nexus/header-overview.png" alt="Overview and Matrix" class="section-banner-img" width="900" height="70">
+        </div>
+        <div class="section-toolbar">
+          <span class="section-hint">Click any column header to sort, or click a race to inspect its full card above.</span>
+          <div class="seg-toggle" role="group" aria-label="Comparison table columns">
+            <button type="button" class="seg-btn" data-matrix-view="core" aria-pressed="true">Core Stats &amp; Skills</button>
+            <button type="button" class="seg-btn is-gold" data-matrix-view="vitals" aria-pressed="false">Regen, Vampire &amp; Body</button>
+          </div>
+        </div>
+        <div class="table-wrapper">
+          <table class="compare-table" id="compare-table">
+            <thead id="compare-thead"></thead>
+            <tbody id="compare-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <img src="docs/nexus/03-divider.png" alt="" class="section-divider" aria-hidden="true" width="900" height="22">
+      <div class="section-banner-wrap">
+        <img src="docs/nexus/header-overcoming-drawbacks.png" alt="Overcoming Drawbacks" class="section-banner-img" width="900" height="70">
+      </div>
+      <section class="systems-grid" aria-label="Drawback progression and shared mechanics">
+        <article class="system-card">
+          <h3>Three-Layer Mastery Progression</h3>
+          <p>Every drawback is evaluated through native record conditions with zero Papyrus polling. None lock a build permanently:</p>
+          <ul class="system-list">
+            <li><strong>Skill &amp; perk mastery:</strong> Hitting a race's halve threshold cuts the penalty in half; hitting its overcome threshold clears it permanently.</li>
+            <li><strong>Early accommodations:</strong> Active spells or gear answer weaknesses early, such as an Altmer Flesh spell or Ward, Breton Bound Weapons or Mage Armour in robes, Bosmer Mark of the Horn, or Khajiit segmented heavy plate.</li>
+            <li><strong>Peak-state suppression:</strong> Combat momentum shakes off opening weaknesses mid-fight, such as a Nord reaching 3 stacks of Sovngarde's Mettle.</li>
+            <li><strong>Standalone vs. Paths of Empyrean:</strong> <span class="code-chip">Provenance.esp</span> uses vanilla skills and vanilla perks. Install the optional <span class="code-chip">Provenance - Paths of Empyrean.esp</span> ESL patch to hook exits into PoE's perk tree instead.</li>
+          </ul>
+        </article>
+        <article class="system-card is-gold">
+          <h3>Shared Combat Touches</h3>
+          <p>Greater Powers are removed so your Shout key stays yours. Two tactical touches run across fitting kits:</p>
+          <ul class="system-list">
+            <li><strong>Wind-up Counters (Imperial &amp; Redguard):</strong> Striking or bashing an enemy mid power attack or mid cast awards double stacks toward Legion Discipline or the Shehai.</li>
+            <li><strong>Onryo Dread (Nord, Dunmer, Orsimer &amp; Khajiit):</strong> Peak kills or max-stack finishers rattle nearby enemies within 15 feet, reducing their attack damage by 15% for 4 seconds.</li>
+            <li><strong>No save bloat:</strong> All stack counters, timers, and the Bosmer Green Pact crosshair guard run in C++ via SKSE and Actor Value Generator.</li>
+          </ul>
+        </article>
+      </section>
+
+      <img src="docs/nexus/03-divider.png" alt="" class="section-divider" aria-hidden="true" width="900" height="22">
+      <div class="section-banner-wrap" id="settings">
+        <img src="docs/nexus/header-flick-settings.png" alt="FLICK Settings and HUD" class="section-banner-img" width="900" height="70">
+      </div>
+      <section class="systems-grid" aria-label="FLICK menu and INI configuration">
+        <article class="system-card">
+          <h3>Four-Tab FLICK Menu (F7) &amp; INI</h3>
+          <p>Press <strong>F7</strong> with FLICK installed to adjust every option live. Every change writes straight back to <span class="code-chip">Data/SKSE/Plugins/Provenance.ini</span>, and the mod runs identically from the INI alone without FLICK.</p>
+          <ul class="system-list">
+            <li><strong>My Bloodline:</strong> Live race and vampire detection, base and level-up stats, active perks, live stack status, and colour-coded drawback pills (Unconditioned, Halved, Suppressed, Overcome) with live skill progress bars.</li>
+            <li><strong>Gameplay &amp; Balance:</strong> Turning <strong>Racial Drawbacks</strong> off disables all racial weaknesses and lifts Bosmer's Green Pact (note: Nord's Thu'um Rekindled and Dunmer's Veloth's Pyre also pause while drawbacks are off). Includes Drawback Mastery toggle, 3-mode Bosmer Green Pact selector, and per-race tuning (Pyre 20%, Thu'um 33%, Bloodthirst 1.5%, Shehai 3 hits / 4.0 s / 0.25 s).</li>
+            <li><strong>Level-Up Attributes:</strong> Per-race H/M/S sliders (0 to 50) with a 30-point total badge plus <span class="code-chip">[Default]</span> (+10/+10/+10) for custom races.</li>
+            <li><strong>Modlist lock-in:</strong> Four save-stored toggles apply on a new game by default, or on every load with <span class="code-chip">ForceOnLoad = 1</span>.</li>
+          </ul>
+        </article>
+        <article class="system-card is-gold">
+          <h3>Racial Counter HUD Widget</h3>
+          <p>A built-in FLICK HUD overlay renders your active racial stack counter and timer bar using the pre-baked Arcane Nine glyph atlas, draggable and scalable while F7 is open:</p>
+          <ul class="system-list">
+            <li><strong>Three segment styles:</strong> Angled Bar, Runic Diamonds, or Minimal Pips (<span class="code-chip">HudStyle</span>).</li>
+            <li><strong>Three backdrops:</strong> Off, Glass Plate, or Soft Vignette (<span class="code-chip">HudBackdrop</span>).</li>
+            <li><strong>Contextual toggles:</strong> Per-race Emblem, Decay &amp; Buff Timer Bar, Counter Label &amp; Readout, and Always Show out of combat (<span class="code-chip">CounterHud</span>).</li>
+          </ul>
+        </article>
+      </section>
+
+      <img src="docs/nexus/03-divider.png" alt="" class="section-divider" aria-hidden="true" width="900" height="22">
+      <div class="section-banner-wrap" id="requirements">
+        <img src="docs/nexus/header-requirements.png" alt="Requirements and Compatibility" class="section-banner-img" width="900" height="70">
+      </div>
+      <section class="systems-grid" aria-label="Requirements and compatibility">
+        <article class="system-card">
+          <h3>Requirements &amp; Optional Integrations</h3>
+          <ul class="system-list">
+            <li><strong>Required:</strong> SKSE64, Address Library for SKSE Plugins, powerofthree's Tweaks, and Actor Value Generator.</li>
+            <li><strong>Optional &middot; FLICK:</strong> Adds the F7 settings menu, My Bloodline card, and racial counter HUD. Everything still works via <span class="code-chip">Provenance.ini</span> without it.</li>
+            <li><strong>Optional &middot; Precision:</strong> Detected automatically; scales Orsimer Bloodthirst off actual hit damage instead of max Health.</li>
+            <li><strong>Optional &middot; Paths of Empyrean:</strong> Supported via <span class="code-chip">Provenance - Paths of Empyrean.esp</span> (ESL).</li>
+            <li><strong>Optional &middot; TK Dodge RE + Addon:</strong> Drives Redguard and Khajiit combat dodge triggers and applies Redguard's -25% dodge Stamina cost via <span class="code-chip">DodgeCostModifier</span>.</li>
+            <li><strong>Optional &middot; Core Impact Framework &amp; Woodcutting Tweaks:</strong> CIF plays Bloodthirst impact gore effects (<span class="code-chip">HM_Bloodthirst.json</span>); Woodcutting Tweaks choppable trees (<span class="code-chip">ANDR_ChoppableTreeList</span>) are checked automatically by Green Pact.</li>
+          </ul>
+        </article>
+        <article class="system-card is-gold">
+          <h3>Compatibility &amp; Installation</h3>
+          <ul class="system-list">
+            <li><strong>New game required:</strong> Do not install or upgrade mid-playthrough.</li>
+            <li><strong>Runtimes:</strong> Single DLL supporting Skyrim SE/AE <strong>1.5.97</strong>, <strong>1.6.1170</strong>, and <strong>1.7.104</strong>.</li>
+            <li><strong>Visual &amp; head mods:</strong> Forward Provenance's stats, skills, heights, and SPLO abilities in xEdit or rerun Synthesis after installing High Poly Head or racial morphs.</li>
+            <li><strong>Incompatible:</strong> Other race overhauls (Aetherius, Imperious, Mannaz, Morningstar, etc.) or unpatched overrides of playable RACE records and Player (<span class="code-chip">00000007</span>).</li>
+          </ul>
+        </article>
+      </section>
+    </main>
+
+    <section class="closing-strip" aria-labelledby="closing-heading">
+      <h2 id="closing-heading" class="closing-title">Provenance 2.0 &middot; Open Source</h2>
+      <p class="closing-sub">Full C++ source, detailed mastery exit tables, and configuration guides live on GitHub under GPL-3.0.</p>
+      <div class="closing-actions">
+        <a href="https://github.com/Akryllic/Provenance" class="btn btn-cyan" target="_blank" rel="noopener">View Source on GitHub</a>
+        <a href="https://github.com/Akryllic/Provenance/wiki" class="btn btn-gold" target="_blank" rel="noopener">Read the Wiki</a>
+        <a href="https://discord.com/invite/GgkPMBMTrS" class="btn btn-ghost" target="_blank" rel="noopener">Join Discord</a>
+      </div>
+    </section>
+
+    <footer class="poster-footer">
+      <p>Provenance 2.0 by Apodeictic &middot; GPL-3.0 &middot; Standalone or with Paths of Empyrean</p>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const RACES = [
+        {
+          id: "imperial",
+          name: "Imperial",
+          kit: "Legion Discipline",
+          epigraph: "Hold the line; break the counter.",
+          banner: "docs/nexus/race-imperial.png",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L20 12L12 22L4 12L12 2Z"/><path d="M12 6V18M8 12H16"/></svg>',
+          innates: [
+            { text: ">70% HP: +15% Sword, Greatsword, Spear & Crossbow Dmg", gold: false },
+            { text: "10% Melee Reflect While Blocking", gold: false },
+            { text: "Max 5 Legion Discipline Stacks", gold: true }
+          ],
+          ability: "Above 70% Health, Swords, Greatswords, Spears, and Crossbows deal <strong>15% more damage</strong>, and blocking reflects <strong>10%</strong> of incoming melee damage. Every block, bash, or counter-strike builds <strong>Legion Discipline</strong> (up to 5 stacks, <strong>+4% Block effectiveness</strong> and <strong>+4% weapon damage</strong> per stack). At 5 stacks, bashing or power attacking unleashes <strong>Commanding Riposte</strong>, restoring <strong>50 Stamina</strong>, stripping <strong>100 Armour Rating</strong> from the target for 6 seconds, and rallying nearby allies for <strong>+15% attack damage</strong> and <strong>+50 Armour Rating</strong> for 10 seconds.",
+          touch: {
+            label: "Wind-up Counter",
+            text: "Striking or bashing an enemy mid power attack or mid cast awards double stacks toward Legion Discipline."
+          },
+          drawback: "Health and Stamina potions are <strong>40% weaker</strong> when drunk above 50% Health or Stamina (food excluded), sneak attacks deal <strong>25% less damage</strong>, and unmechanized bows (not crossbows) draw <strong>20% slower</strong>. Alchemy, Sneak, and Archery mastery lift all three.",
+          exits: [
+            {
+              title: "Potion penalty (-40% above 50% Health or Stamina)",
+              standalone: "Overcome at Alchemy 20.",
+              poe: "Overcome with White Witchery (Alchemy 20) or Long-Lasting (Alchemy 45)."
+            },
+            {
+              title: "Sneak attack penalty (-25% damage)",
+              both: "Overcome at Sneak 50."
+            },
+            {
+              title: "Bow draw penalty (-20% speed on unmechanized bows)",
+              standalone: "Overcome at Archery 50 or with Quick Shot (Archery 70).",
+              poe: "Overcome at Archery 50 or with Quick Shot (Archery 25)."
+            }
+          ],
+          base: { h: 110, m: 105, s: 110, total: 325 },
+          levelup: { h: 10, m: 10, s: 10 },
+          carry: 100,
+          vampCarry: 115,
+          regen: { h: "0.58", m: "1.50", s: "2.70" },
+          vampRegen: { h: "0.26", m: "2.25", s: "3.11" },
+          physical: { dmg: 6, reach: 96, height: "1.015 M / 0.985 F" },
+          major: ["One-Handed", "Block", "Heavy Armour"],
+          minor: ["Speech", "Restoration", "Archery"]
+        },
+        {
+          id: "nord",
+          name: "Nord",
+          kit: "Sovngarde's Mettle",
+          epigraph: "Cold blood until struck; heat wakes the fury.",
+          banner: "docs/nexus/race-nord.png",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2V22M5 6L19 18M19 6L5 18"/><polygon points="12,5 15,12 12,19 9,12"/></svg>',
+          innates: [
+            { text: "35% Frost Resistance", gold: false },
+            { text: "+15% Damage vs. Mer", gold: false },
+            { text: "Shouts +15% Power & Duration", gold: false },
+            { text: "Max 5 Sovngarde's Mettle Stacks", gold: true }
+          ],
+          ability: "You carry <strong>35% Frost Resistance</strong>, deal <strong>15% more damage</strong> to Mer, and your Shouts hit <strong>15% harder</strong> and last <strong>15% longer</strong>. Killing an enemy while your Voice recovers cuts <strong>one-third</strong> off the remaining cooldown (once per Shout) and raises power attack damage by <strong>25%</strong> for 15 seconds. Power attacks, bashes, and Shouts build up to 5 stacks of <strong>Sovngarde's Mettle</strong> (<strong>+4% melee damage and stagger</strong> per stack). Falling below 30% Health triggers a once-per-fight surge restoring <strong>250 Stamina</strong> and boosting Two-Handed power attacks by <strong>50%</strong> for 15 seconds.",
+          touch: {
+            label: "Onryo Dread",
+            text: "Landing a power attack while already holding 5 Mettle stacks shakes nearby enemies within 15 feet (-15% attack damage for 4 seconds)."
+          },
+          drawback: "Above 85% Health you take <strong>20% more physical damage</strong>, Health stops regenerating above <strong>70% Health</strong>, and Magic Resistance drops by <strong>15%</strong>. Reaching 3 Mettle stacks shakes off both Health-threshold penalties mid-fight; armour and Speech mastery overcome all three permanently.",
+          exits: [
+            {
+              title: "Opening physical damage taken (+20% above 85% Health)",
+              bypass: "Shaken off at 3 stacks of Sovngarde's Mettle.",
+              standalone: "Overcome at Heavy Armour 20 or Light Armour 25.",
+              poe: "Overcome with Bulwark (HA 20) or Battle Rush (LA 25)."
+            },
+            {
+              title: "Health regeneration pause (above 70% Health)",
+              bypass: "Lifted in combat at 3 stacks of Sovngarde's Mettle.",
+              standalone: "Overcome with Conditioning (HA 70) or Matching Set (LA 70).",
+              poe: "Overcome with Conditioning (HA 70) or Light Matching Set II (LA 70)."
+            },
+            {
+              title: "Magic Resistance penalty (-15%)",
+              standalone: "Overcome at Heavy Armour 35, Light Armour 50, or Speech 30.",
+              poe: "Overcome with Reflective Carapace (HA 35), Elusive Zephyr (LA 50), or Dovahziil (Speech 30)."
+            }
+          ],
+          base: { h: 120, m: 80, s: 120, total: 320 },
+          levelup: { h: 15, m: 5, s: 10 },
+          carry: 110,
+          vampCarry: 125,
+          regen: { h: "0.60", m: "0.90", s: "3.10" },
+          vampRegen: { h: "0.27", m: "1.35", s: "3.57" },
+          physical: { dmg: 7, reach: 99, height: "1.08 M / 1.06 F" },
+          major: ["Heavy Armour", "Two-Handed", "Block"],
+          minor: ["Smithing", "Lockpicking", "Archery"]
+        },
+        {
+          id: "breton",
+          name: "Breton",
+          kit: "Direnni Riposte",
+          epigraph: "Turn an enemy's spell back across the seal.",
+          banner: "docs/nexus/race-breton.png",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="12,5 19,12 12,19 5,12"/><circle cx="12" cy="12" r="2"/></svg>',
+          innates: [
+            { text: "15% Magic Resistance", gold: false },
+            { text: "10% Spell Absorption", gold: false },
+            { text: "-25% Conjuration Cost", gold: false },
+            { text: "50% Ward Absorb (100% w/ Perk)", gold: true }
+          ],
+          ability: "You start with <strong>15% Magic Resistance</strong>, <strong>10% Spell Absorption</strong>, <strong>25% cheaper Conjuration spells</strong>, and Wards that absorb <strong>50%</strong> of incoming Magicka (rising to <strong>100%</strong> with Ward Absorb). Absorbing a spell with a Ward, blocking magic with a shield or weapon, or triggering innate Spell Absorption builds <strong>Direnni Riposte</strong> for 6 seconds (up to 3 stacks, <strong>+8% spell and bound-weapon power</strong> per stack). At 3 stacks, your next weapon hit or offensive spell discharges <strong>Lion's Counter-Seal</strong>, draining <strong>40 Magicka</strong>, silencing the target for <strong>2 seconds</strong>, and restoring <strong>25 Magicka and Stamina</strong>.",
+          touch: null,
+          drawback: "Physical armour yields <strong>20% less Armour Rating</strong> (shields spared), and physical weapons deal <strong>15% less damage</strong> while below 50% Magicka. Robes with Mage Armour bypass the armour penalty, Bound Weapons ignore the weapon penalty, and armour or spellsword mastery clears both.",
+          exits: [
+            {
+              title: "Physical armour rating (-20% Armour Rating, shields spared)",
+              bypass: "Bypassed in robes with Mage Armour (Alteration 30).",
+              standalone: "Halved (-10%) at Light or Heavy Armour 50; overcome with Matching Set (Light or Heavy, 70).",
+              poe: "Halved (-10%) at Light or Heavy Armour 50; overcome with Light Matching Set II (LA 70) or Heavy Matching Set II (HA 70)."
+            },
+            {
+              title: "Low-Magicka weapon damage (-15% below 50% Magicka)",
+              bypass: "Bypassed with Bound Weapons.",
+              standalone: "Overcome at One-Handed 60 or Block 60.",
+              poe: "Overcome with Weaving Dance (1H 60) or Conduit (Block 60)."
+            }
+          ],
+          base: { h: 95, m: 120, s: 95, total: 310 },
+          levelup: { h: 5, m: 15, s: 10 },
+          carry: 90,
+          vampCarry: 105,
+          regen: { h: "0.40", m: "2.35", s: "2.00" },
+          vampRegen: { h: "0.18", m: "3.53", s: "2.30" },
+          physical: { dmg: 3, reach: 93, height: "0.985 M / 0.95 F" },
+          major: ["Restoration", "One-Handed", "Conjuration"],
+          minor: ["Speech", "Alchemy", "Destruction"]
+        },
+        {
+          id: "redguard",
+          name: "Redguard",
+          kit: "Ansei's Gambit",
+          epigraph: "Breath, blade, and open footwork as one.",
+          banner: "docs/nexus/race-redguard.png",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20C9 15 15 9 20 4"/><path d="M15 4H20V9"/><path d="M6 14L10 18"/><circle cx="12" cy="12" r="3"/></svg>',
+          innates: [
+            { text: "10% Melee Evasion (Sword Stance)", gold: false },
+            { text: "+15% Crit Chance & -25% Dodge Cost", gold: false },
+            { text: "3-Hit Shehai Window (4.0 s)", gold: true }
+          ],
+          ability: "Wielding a One-Handed Sword paired with another sword, a dagger, or a free off-hand gives <strong>10% melee evasion</strong>, <strong>+15% Critical Chance</strong>, and <strong>25% cheaper dodges</strong> (with TK Dodge Addon). Every third blade strike or combat dodge within 4 seconds wakes the <strong>Shehai</strong> for <strong>5 seconds</strong>, wreathing your blades in spirit-fire for <strong>+25% Critical Chance</strong>, <strong>+15% attack damage</strong>, and <strong>35% armour penetration</strong>.",
+          touch: {
+            label: "Wind-up Counter",
+            text: "Striking an enemy mid power attack or mid cast counts as two steps toward awakening the Shehai."
+          },
+          drawback: "Wearing a Heavy Cuirass disrupts your stride and conducts hostile magic (<strong>+20% damaging spell damage taken</strong>; boots, gauntlets, helms, shields, and healing spells spared), and the shunned schools of Conjuration and Illusion cost <strong>25% more Magicka</strong> until mastered.",
+          exits: [
+            {
+              title: "Heavy Cuirass spell vulnerability (+20% damaging spell damage taken)",
+              standalone: "Halved (+10%) at Heavy Armour 35; overcome with Conditioning (HA 70).",
+              poe: "Halved (+10%) with Reflective Carapace (HA 35); overcome with Conditioning (HA 70)."
+            },
+            {
+              title: "Conjuration & Illusion spell cost (+25% Magicka cost)",
+              standalone: "Overcome per school at Conjuration 50 or Illusion 50.",
+              poe: "Overcome per school with Student: Conjuration II (Conj 50) or Student: Illusion II (Illusion 50)."
+            }
+          ],
+          base: { h: 110, m: 80, s: 120, total: 310 },
+          levelup: { h: 10, m: 5, s: 15 },
+          carry: 100,
+          vampCarry: 115,
+          regen: { h: "0.42", m: "1.15", s: "4.50" },
+          vampRegen: { h: "0.19", m: "1.73", s: "5.18" },
+          physical: { dmg: 6, reach: 96, height: "1.045 M / 1.03 F" },
+          major: ["One-Handed", "Archery", "Light Armour"],
+          minor: ["Smithing", "Block", "Speech"]
+        },
+        {
+          id: "altmer",
+          name: "Altmer",
+          kit: "Aetherial Resonance",
+          epigraph: "A vessel deep enough to magnify every cast conducts hostile light just as fiercely.",
+          banner: "docs/nexus/race-altmer.png",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><polygon points="12,2 16,10 22,12 16,14 12,22 8,14 2,12 8,10"/><circle cx="12" cy="12" r="2.5"/></svg>',
+          innates: [
+            { text: "+100 Magicka Vessel (230 Starting)", gold: true },
+            { text: "Fullness Scaling (+25% / +10% / 0% / -15%)", gold: false },
+            { text: "Max 5 Aetherial Resonance Stacks", gold: true }
+          ],
+          ability: "Your Magicka pool starts <strong>+100 higher</strong> (230 effective starting Magicka), and spell power scales with vessel fullness: <strong>+25%</strong> at 75% or more, <strong>+10%</strong> from 50% to 74%, normal from 25% to 49%, and <strong>-15%</strong> below 25% (under Paths of Empyrean's Blood Mage ritual, fullness reads Health instead). Each spell, staff, or scroll cast weaves a stack of <strong>Aetherial Resonance</strong> (max 5). At 5 stacks, a dual-cast, staff cast, or bound-weapon power attack triggers <strong>Aetherial Convergence</strong>, supercharging that cast by <strong>+25% magnitude and duration</strong> and refunding <strong>40 Magicka</strong> when above 25%.",
+          touch: null,
+          drawback: "Magic Resistance drops by <strong>25%</strong>, and falling below 25% Magicka leaves you taking <strong>20% more physical damage</strong>. Maintaining any Alteration armour spell (including Dragonhide) or Restoration Ward creates an arcane Siphon that cuts both vulnerabilities in half immediately; Alteration mastery stabilizes your vessel permanently.",
+          exits: [
+            {
+              title: "Magic Resistance (-25%) & drained physical damage (+20% below 25% Magicka)",
+              bypass: "Siphon halves both immediately (-12.5% MR, +10% physical damage) while any Alteration armour spell (Oakflesh through Dragonhide) or Restoration Ward is active, even with Drawback Mastery off.",
+              standalone: "Overcome at Alteration 40.",
+              poe: "Overcome with Magic Resistance (Alteration 40) or Aetherial Shield (Alteration 55)."
+            }
+          ],
+          base: { h: 90, m: 130, s: 90, total: 310 },
+          vesselNote: "Base RACE Magicka is 130; the innate Altmer Vessel ability adds +100 Magicka for 230 effective starting Magicka.",
+          levelup: { h: 5, m: 20, s: 5 },
+          carry: 90,
+          vampCarry: 105,
+          regen: { h: "0.33", m: "2.80", s: "1.85" },
+          vampRegen: { h: "0.15", m: "4.20", s: "2.13" },
+          physical: { dmg: 3, reach: 101, height: "1.16 M / 1.12 F" },
+          major: ["Destruction", "Enchanting", "Illusion"],
+          minor: ["Conjuration", "Alteration", "Restoration"]
+        },
+        {
+          id: "dunmer",
+          name: "Dunmer",
+          kit: "Veloth's Flame",
+          epigraph: "Ash clings to the blade; hardship sets the edge.",
+          banner: "docs/nexus/race-dunmer.png",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3C14 7 18 9 18 14C18 17.5 15.5 20 12 20C8.5 20 6 17.5 6 14C6 9 10 7 12 3Z"/><path d="M12 11C13 13 14 14 14 16C14 17.5 13 18.5 12 18.5C11 18.5 10 17.5 10 16C10 14 11 13 12 11Z"/></svg>',
+          innates: [
+            { text: "35% Fire Resistance", gold: false },
+            { text: "Right-Hand Blade: +25% Fire/Illusion, -15% Cost", gold: false },
+            { text: "Max 3 Cinder-Edge Stacks", gold: true }
+          ],
+          ability: "You carry <strong>35% Fire Resistance</strong>, and holding a One-Handed Sword or Dagger in your right hand makes Fire and Illusion spells <strong>25% stronger</strong> and <strong>15% cheaper</strong>. Right-hand blade strikes build <strong>Cinder-Edge</strong> (up to 3 stacks, <strong>+5% Fire and Illusion power</strong> each); casting Fire or Illusion spends those stacks to ignite your weapon with <strong>Ash-Brand</strong> for 5 seconds, searing foes for up to <strong>15 bonus Fire damage</strong> and cutting their Fire and Magic Resistance by <strong>15%</strong>. Dropping below 20% Health wakes <strong>Veloth's Pyre</strong> once per fight: 20 seconds of <strong>+40% Fire Resistance</strong> and a <strong>15 Fire/s</strong> cloak against hostile targets, where every kill refreshes the duration and stokes the flames hotter (<strong>27.5</strong> then <strong>40 Fire/s</strong>).",
+          touch: {
+            label: "Onryo Dread",
+            text: "Killing an enemy while Veloth's Pyre burns shakes nearby enemies within 15 feet (-15% attack damage for 4 seconds)."
+          },
+          drawback: "Frost and Shock spells lose <strong>30% power</strong>, and Frost Resistance drops by <strong>15%</strong>. Multi-elemental Destruction mastery halves and then clears both.",
+          exits: [
+            {
+              title: "Frost & Shock power (-30%) and Frost Resistance (-15%)",
+              standalone: "Halved (-15% power, -7.5% Frost Resist) with Augmented Frost (rank 2) or Augmented Shock (rank 2); overcome at Destruction 60.",
+              poe: "Halved with Elementalist (Destr 45) or Augmented Frost / Shock (rank 2, Destr 55); overcome with Force of Nature (Destr 60)."
+            }
+          ],
+          base: { h: 105, m: 105, s: 105, total: 315 },
+          levelup: { h: 10, m: 10, s: 10 },
+          carry: 100,
+          vampCarry: 115,
+          regen: { h: "0.45", m: "1.85", s: "2.65" },
+          vampRegen: { h: "0.20", m: "2.78", s: "3.05" },
+          physical: { dmg: 5, reach: 96, height: "1.03 M / 1.015 F" },
+          major: ["Destruction", "Light Armour", "One-Handed"],
+          minor: ["Sneak", "Illusion", "Alchemy"]
+        },
+        {
+          id: "bosmer",
+          name: "Bosmer",
+          kit: "Green Pact",
+          epigraph: "Patient aim strips the quarry before steel closes in.",
+          banner: "docs/nexus/race-bosmer.png",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4C14 7 14 17 6 20"/><path d="M6 4V20"/><path d="M4 12H20"/><path d="M16 8L20 12L16 16"/></svg>',
+          innates: [
+            { text: "35% Poison & Disease Resistance", gold: false },
+            { text: "Mark of the Horn (-75 AR, -15% Speed)", gold: false },
+            { text: "Max 6 Green Pact Stacks", gold: true }
+          ],
+          ability: "You carry <strong>35% Poison and Disease Resistance</strong>. Consecutive arrow hits build <strong>Green Pact</strong> stacks (up to 6, <strong>+5% bow damage</strong> each, decaying out of combat) and brand targets with <strong>Mark of the Horn</strong> for 6 seconds (<strong>-75 Armour Rating</strong>, <strong>-15% movement speed</strong>). Shooting a marked target at 6 stacks refreshes the mark and restores <strong>10 Stamina</strong>; closing into melee against a marked foe triggers <strong>Hunter's Pounce</strong>, adding <strong>+15% melee damage</strong> and spending one stack per strike (meleeing an unmarked foe wipes all stacks).",
+          touch: null,
+          drawback: "Against unmarked foes within arm's reach, melee hits deal <strong>15% less damage</strong> (<strong>20% less</strong> with Two-Handed) until marked or mastered. The <strong>Green Pact</strong> also forbids harvesting plants and cutting wood (refusals show directly on the crosshair before you activate), and eating forbidden food cancels food benefits for <strong>90 minutes</strong>.",
+          exits: [
+            {
+              title: "Unmarked close-range melee (-15% 1H / -20% 2H)",
+              bypass: "Bypassed against targets branded with Mark of the Horn.",
+              both: "Halved at One-Handed 50 or Two-Handed 50; overcome at One-Handed 75 or Two-Handed 75."
+            },
+            {
+              title: "Green Pact harvest & forbidden-food ban",
+              both: "Three modes in FLICK / Provenance.ini (GreenPactMode): Block Harvesting (0, also casts the 90-minute penalty on refusal unless bCastPenaltySpell = 0), Allow with Penalty Spell (1), or Off (2, which lifts the forbidden-food penalty too)."
+            }
+          ],
+          base: { h: 100, m: 100, s: 120, total: 320 },
+          levelup: { h: 10, m: 5, s: 15 },
+          carry: 90,
+          vampCarry: 105,
+          regen: { h: "0.35", m: "1.00", s: "4.20" },
+          vampRegen: { h: "0.16", m: "1.50", s: "4.83" },
+          physical: { dmg: 4, reach: 88, height: "0.92 M / 0.94 F" },
+          major: ["Archery", "Sneak", "Alchemy"],
+          minor: ["Light Armour", "Pickpocket", "Lockpicking"]
+        },
+        {
+          id: "orsimer",
+          name: "Orsimer",
+          kit: "Oath-Forged",
+          epigraph: "Pain does not break an Orsimer; it sets the iron.",
+          banner: "docs/nexus/race-orsimer.png",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9H20L18 14H6L4 9Z"/><path d="M8 14V19H16V14"/><path d="M6 5L9 9M18 5L15 9"/></svg>',
+          innates: [
+            { text: "+10% Heavy Armour Rating (Shields Spared)", gold: false },
+            { text: "-15% Heavy Power Attack Stamina", gold: false },
+            { text: "Max 10 Oath-Forged Stacks", gold: true }
+          ],
+          ability: "Heavy Armour gives <strong>10% more Armour Rating</strong> (shields spared) and cuts power attack Stamina costs by <strong>15%</strong>. Every melee blow landed or taken builds <strong>Oath-Forged</strong> (up to 10 stacks, <strong>+3% melee damage</strong> each, cooling out of combat after 3 seconds at 1 stack per 1.5 seconds). Those stacks feed <strong>Bloodthirst</strong>: every melee hit drains Health in proportion to your stacks (scales off hit damage with Precision installed, or max Health without it), and below 70% Health a power attack against a living foe spends all stacks at once, tearing back <strong>4% of your missing Health per stack</strong> (up to <strong>40%</strong> at 10) and granting <strong>5 seconds of stagger immunity</strong>. The bloodless yield nothing, so undead, daedra, and machines cannot be drained (and preserve your stacks).",
+          touch: {
+            label: "Onryo Dread",
+            text: "Landing a power attack at 10 Oath-Forged stacks shakes nearby enemies within 15 feet (-15% attack damage for 4 seconds)."
+          },
+          drawback: "Incoming healing spells are <strong>50% weaker</strong> (potions and Bloodthirst spared), and non-combat magic (Restoration, Alteration, Illusion) costs <strong>15% more Magicka</strong> until Restoration mastery tempers your blood.",
+          exits: [
+            {
+              title: "Healing spells (-50%) & non-combat spell cost (+15%)",
+              standalone: "Halved (-25% healing, +7.5% cost) at Restoration 50 or with Respite (Resto 40); overcome at Restoration 75.",
+              poe: "Halved at Restoration 50, Respite (Resto 40), or Paladin (Resto 35); overcome at Restoration 75 or with Urgency (Resto 70)."
+            }
+          ],
+          base: { h: 135, m: 60, s: 115, total: 310 },
+          levelup: { h: 20, m: 5, s: 5 },
+          carry: 120,
+          vampCarry: 135,
+          regen: { h: "0.50", m: "0.85", s: "3.80" },
+          vampRegen: { h: "0.23", m: "1.28", s: "4.37" },
+          physical: { dmg: 11, reach: 100, height: "1.10 M / 1.08 F" },
+          major: ["Two-Handed", "Smithing", "Heavy Armour"],
+          minor: ["One-Handed", "Block", "Enchanting"]
+        },
+        {
+          id: "khajiit",
+          name: "Khajiit",
+          kit: "Rhythm of Jone and Jode",
+          epigraph: "Coiled restraint snapping into claw, blade, step.",
+          banner: "docs/nexus/race-khajiit.png",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 4A8 8 0 1 0 10 20A6 6 0 1 1 10 4Z"/><circle cx="16.5" cy="12" r="2.5"/></svg>',
+          innates: [
+            { text: "15 Unarmed Damage", gold: false },
+            { text: "70% Poison & Disease Resistance", gold: false },
+            { text: "Unbreakable Lockpicks", gold: false },
+            { text: "Max 5 Lunar Rhythm Stacks", gold: true }
+          ],
+          ability: "Always on: <strong>15 unarmed damage</strong>, <strong>70% Poison and Disease Resistance</strong>, and <strong>unbreakable lockpicks</strong>. Under <strong>Jone's Shadow</strong> (sneaking), you move <strong>15% faster</strong>, sneak attacks deal <strong>35% more damage</strong>, pickpocketing is <strong>20% easier</strong>, and a stealth strike launches a 4-second <strong>Pounce</strong> (<strong>+20% speed</strong>, <strong>3 Lunar Rhythm stacks</strong>). Under <strong>Jode's Fury</strong> (open combat), unarmed, dagger, and one-handed strikes or dodges build <strong>Lunar Rhythm</strong> (up to 5 stacks, <strong>+4% Critical Chance</strong> and <strong>+4% attack damage</strong> each), while claw and dagger strikes inflict <strong>Bleed</strong> (25 damage over 5 seconds). At 5 stacks, a power attack or roll-strike against a bleeding foe triggers <strong>Artery Rend</strong>: burst damage equal to <strong>25% of current Stamina</strong>, <strong>+25 Stamina</strong> restored, and a stagger.",
+          touch: {
+            label: "Onryo Dread",
+            text: "Stealth kills and Artery Rend kills shake nearby enemies within 15 feet (-15% attack damage for 4 seconds)."
+          },
+          drawback: "Rigid Heavy Armour compresses fur and joints, giving <strong>35% less Armour Rating</strong> (shields spared) and <strong>25% slower Stamina regeneration</strong> while a heavy cuirass is worn; unblocked enemy power attacks also deal <strong>15% more damage</strong> to your light frame. Segmented or fur-lined heavy plate (Bonemold, Chitin, Nordic, Orcish) eases the bulk early, and armour mastery overcomes both.",
+          exits: [
+            {
+              title: "Heavy Armour bulk (-35% AR, shields spared) & cuirass Stamina regen (-25%)",
+              standalone: "Halved at Heavy Armour 50, or Heavy Armour 25 in segmented/lined heavy armour (Bonemold, Chitin, Nordic, Orcish); overcome with Conditioning (HA 70).",
+              poe: "Halved with Trainee: Heavy Armour II (HA 50), or Heavy Material Mastery (HA 25) in segmented/lined heavy armour; overcome with Conditioning (HA 70)."
+            },
+            {
+              title: "Unblocked enemy power attacks (+15% incoming damage)",
+              standalone: "Halved at Light or Heavy Armour 50; overcome at Light Armour 30 or Heavy Armour 20.",
+              poe: "Halved at Light or Heavy Armour 50; overcome with Quick Reflexes (LA 30), Evasive (LA 90), or Bulwark (HA 20)."
+            }
+          ],
+          base: { h: 95, m: 90, s: 125, total: 310 },
+          levelup: { h: 10, m: 5, s: 15 },
+          carry: 90,
+          vampCarry: 105,
+          regen: { h: "0.35", m: "0.95", s: "4.00" },
+          vampRegen: { h: "0.16", m: "1.43", s: "4.60" },
+          physical: { dmg: 15, reach: 92, height: "0.98 M / 0.945 F" },
+          major: ["One-Handed", "Lockpicking", "Sneak"],
+          minor: ["Archery", "Light Armour", "Pickpocket"]
+        },
+        {
+          id: "argonian",
+          name: "Argonian",
+          kit: "Hist-Sap Surge",
+          epigraph: "Rain wakes the scales; venom answers the wound.",
+          banner: "docs/nexus/race-argonian.png",
+          svg: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2C16 6 19 10 12 22C5 10 8 6 12 2Z"/><path d="M12 6V19M9 11L12 14L15 11"/></svg>',
+          innates: [
+            { text: "Waterbreathing", gold: false },
+            { text: "75% Poison & Disease Resistance", gold: false },
+            { text: "+30 HP on Any Beneficial Potion", gold: false },
+            { text: "Max 4 Hist-Sap Surge Stacks", gold: true }
+          ],
+          ability: "You breathe underwater, carry <strong>75% Poison and Disease Resistance</strong>, heal <strong>30 Health</strong> whenever you drink any beneficial potion, and move <strong>20% faster</strong> with <strong>25% faster Health and Stamina regeneration</strong> while swimming or fighting in the rain. Applying poison, casting Poison, Disease, or Restoration spells, or striking from a flank builds <strong>Hist-Sap Surge</strong> (up to 4 stacks, <strong>+5% Poison, Disease, and Restoration potency</strong> and <strong>+2 Health and Stamina per second</strong> each). At 4 stacks, your next power attack, bash, or spell coats the target in <strong>Corrosive Venom</strong> for 6 seconds (<strong>-20% Poison Resistance</strong>, <strong>-167 Armour Rating</strong>, <strong>5 Poison/s</strong>). While below 30% Health your Health regeneration is tripled and incoming healing is boosted by <strong>30%</strong>; dropping below 30% in combat also triggers a once-per-fight <strong>Hist Purge</strong> that clears poisons and diseases.",
+          touch: null,
+          drawback: "Cold blood leaves you <strong>25% weaker to Frost</strong> and cuts Stamina potion effectiveness by <strong>30%</strong> (food excluded). Armour insulation and Alchemy mastery clear both.",
+          exits: [
+            {
+              title: "Frost weakness (-25% Frost Resistance)",
+              standalone: "Halved (-12.5%) at Light Armour 25, Heavy Armour 25, or Restoration 40; overcome with Conditioning (HA 70) or Matching Set (LA 70).",
+              poe: "Halved with Light Material Mastery (LA 25), Heavy Material Mastery (HA 25), or Aurora Shield (Resto 40); overcome with Conditioning (HA 70) or Light Matching Set II (LA 70)."
+            },
+            {
+              title: "Stamina potions (-30% effectiveness, food excluded)",
+              standalone: "Overcome at Alchemy 45.",
+              poe: "Overcome with Long-Lasting (Alchemy 45)."
+            }
+          ],
+          base: { h: 105, m: 90, s: 120, total: 315 },
+          levelup: { h: 10, m: 5, s: 15 },
+          carry: 100,
+          vampCarry: 115,
+          regen: { h: "0.62", m: "1.45", s: "2.40" },
+          vampRegen: { h: "0.28", m: "2.18", s: "2.76" },
+          physical: { dmg: 8, reach: 97, height: "1.06 M / 1.045 F" },
+          major: ["Light Armour", "Alchemy", "Restoration"],
+          minor: ["Lockpicking", "Sneak", "Alteration"]
+        }
+      ];
+
+      const BASE_SCALE_MAX = 140;
+      // Redguard Vampire stamina regen peaks at 5.18, so 5.20 keeps every meter inside the track
+      const REGEN_SCALE_MAX = 5.20;
+
+      let activeRaceId = "imperial";
+      let exitMode = "both";
+      let variantMode = "living";
+      let matrixView = "core";
+      let sortState = { col: null, dir: "asc" };
+
+      const tablistEl = document.getElementById("race-tablist");
+      const panelEl = document.getElementById("race-detail-panel");
+      const bannerEl = document.getElementById("detail-race-banner");
+      const kitEl = document.getElementById("detail-kit");
+      const epigraphEl = document.getElementById("detail-epigraph");
+      const innatesEl = document.getElementById("detail-innates");
+      const abilityEl = document.getElementById("detail-ability");
+      const touchEl = document.getElementById("detail-touch");
+      const drawbackEl = document.getElementById("detail-drawback");
+      const exitsEl = document.getElementById("detail-exits");
+      const variantLabelEl = document.getElementById("variant-status-label");
+      const totalNoteEl = document.getElementById("detail-total-note");
+      const baseBarsEl = document.getElementById("detail-base-bars");
+      const vesselNoteEl = document.getElementById("detail-vessel-note");
+      const levelupEl = document.getElementById("detail-levelup");
+      const levelupBarEl = document.getElementById("detail-levelup-bar");
+      const carryEl = document.getElementById("detail-carry");
+      const carryNoteEl = document.getElementById("detail-carry-note");
+      const carryMeterEl = document.getElementById("detail-carry-meter");
+      const carryFillEl = document.getElementById("detail-carry-fill");
+      const regenNoteEl = document.getElementById("detail-regen-note");
+      const regenBarsEl = document.getElementById("detail-regen-bars");
+      const vampNoteEl = document.getElementById("detail-vamp-note");
+      const physicalEl = document.getElementById("detail-physical");
+      const majorSkillsEl = document.getElementById("detail-major-skills");
+      const minorSkillsEl = document.getElementById("detail-minor-skills");
+      const compareTheadEl = document.getElementById("compare-thead");
+      const compareTbodyEl = document.getElementById("compare-tbody");
+
+      function buildTabs() {
+        tablistEl.innerHTML = "";
+        RACES.forEach((race, index) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.role = "tab";
+          btn.id = "tab-" + race.id;
+          btn.className = "race-tab";
+          btn.dataset.raceId = race.id;
+          btn.dataset.index = String(index);
+          btn.setAttribute("aria-controls", "race-detail-panel");
+          btn.setAttribute("aria-selected", race.id === activeRaceId ? "true" : "false");
+
+          const hPct = ((race.base.h / BASE_SCALE_MAX) * 100).toFixed(1);
+          const mPct = ((race.base.m / BASE_SCALE_MAX) * 100).toFixed(1);
+          const sPct = ((race.base.s / BASE_SCALE_MAX) * 100).toFixed(1);
+
+          btn.innerHTML =
+            '<div class="race-tab-top">' +
+              '<span class="race-tab-icon" aria-hidden="true">' + race.svg + '</span>' +
+              '<span class="race-tab-titles">' +
+                '<span class="race-tab-name">' + race.name + '</span>' +
+                '<span class="race-tab-kit">' + race.kit + '</span>' +
+              '</span>' +
+            '</div>' +
+            '<div class="tab-sparkbars" aria-hidden="true">' +
+              '<div class="tab-spark-track"><div class="tab-spark-fill-h" style="width:' + hPct + '%"></div></div>' +
+              '<div class="tab-spark-track"><div class="tab-spark-fill-m" style="width:' + mPct + '%"></div></div>' +
+              '<div class="tab-spark-track"><div class="tab-spark-fill-s" style="width:' + sPct + '%"></div></div>' +
+            '</div>';
+
+          btn.addEventListener("click", () => {
+            selectRace(race.id, true);
+          });
+
+          btn.addEventListener("keydown", (e) => {
+            const count = RACES.length;
+            let targetIndex = null;
+            if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+              targetIndex = (index + 1) % count;
+            } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+              targetIndex = (index - 1 + count) % count;
+            } else if (e.key === "Home") {
+              targetIndex = 0;
+            } else if (e.key === "End") {
+              targetIndex = count - 1;
+            }
+            if (targetIndex !== null) {
+              e.preventDefault();
+              const nextRace = RACES[targetIndex];
+              selectRace(nextRace.id, true);
+              const nextBtn = document.getElementById("tab-" + nextRace.id);
+              if (nextBtn) nextBtn.focus();
+            } else if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              selectRace(race.id, true);
+            }
+          });
+
+          tablistEl.appendChild(btn);
+        });
+      }
+
+      function renderExits(race) {
+        exitsEl.innerHTML = race.exits.map(ex => {
+          let rows = "";
+          if (ex.bypass) {
+            rows +=
+              '<div class="exit-row">' +
+                '<span class="exit-badge badge-bypass">Early / Peak</span>' +
+                '<span>' + ex.bypass + '</span>' +
+              '</div>';
+          }
+          if (ex.both) {
+            rows +=
+              '<div class="exit-row">' +
+                '<span class="exit-badge badge-both">Standalone &amp; PoE</span>' +
+                '<span>' + ex.both + '</span>' +
+              '</div>';
+          } else {
+            if (exitMode === "both" || exitMode === "standalone") {
+              rows +=
+                '<div class="exit-row">' +
+                  '<span class="exit-badge badge-standalone">Standalone</span>' +
+                  '<span>' + ex.standalone + '</span>' +
+                '</div>';
+            }
+            if (exitMode === "both" || exitMode === "poe") {
+              rows +=
+                '<div class="exit-row">' +
+                  '<span class="exit-badge badge-poe">PoE Patch</span>' +
+                  '<span>' + ex.poe + '</span>' +
+                '</div>';
+            }
+          }
+          return (
+            '<div class="exit-item">' +
+              '<div class="exit-item-title">' + ex.title + '</div>' +
+              rows +
+            '</div>'
+          );
+        }).join("");
+      }
+
+      function renderDetailPanel(race) {
+        panelEl.setAttribute("aria-labelledby", "tab-" + race.id);
+        bannerEl.src = race.banner;
+        bannerEl.alt = race.name;
+        kitEl.textContent = race.kit;
+        epigraphEl.textContent = race.epigraph;
+
+        innatesEl.innerHTML = race.innates
+          .map(item => '<span class="innate-pill' + (item.gold ? ' is-gold' : '') + '">' + item.text + '</span>')
+          .join("");
+
+        abilityEl.innerHTML = race.ability;
+
+        if (race.touch) {
+          touchEl.hidden = false;
+          touchEl.innerHTML = '<strong>' + race.touch.label + ':</strong> ' + race.touch.text;
+        } else {
+          touchEl.hidden = true;
+          touchEl.innerHTML = "";
+        }
+
+        drawbackEl.innerHTML = '<span class="callout-drawback-label">Drawbacks</span>' + race.drawback;
+
+        renderExits(race);
+
+        const isVamp = variantMode === "vampire";
+        variantLabelEl.textContent = isVamp ? "Telemetry: Vampire Variant" : "Telemetry: Living Bloodline";
+        totalNoteEl.textContent = "Total " + race.base.total + " \u00B7 0-140 scale";
+
+        const baseAttrs = [
+          { label: "Health", val: race.base.h, cls: "stat-fill-health", pip: "pip-h" },
+          { label: "Magicka", val: race.base.m, cls: "stat-fill-magicka", pip: "pip-m" },
+          { label: "Stamina", val: race.base.s, cls: "stat-fill-stamina", pip: "pip-s" }
+        ];
+
+        baseBarsEl.innerHTML = baseAttrs.map(attr => {
+          const pct = Math.min(100, (attr.val / BASE_SCALE_MAX) * 100).toFixed(2);
+          return (
+            '<div class="stat-row">' +
+              '<span class="stat-label"><span class="stat-pip ' + attr.pip + '" aria-hidden="true"></span>' + attr.label + '</span>' +
+              '<span class="stat-value">' + attr.val + '</span>' +
+              '<div class="stat-track stat-track-scaled" role="meter" aria-label="Base ' + attr.label + '" aria-valuemin="0" aria-valuemax="140" aria-valuenow="' + attr.val + '">' +
+                '<div class="stat-fill ' + attr.cls + '" style="width: ' + pct + '%;"></div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join("");
+
+        if (race.vesselNote) {
+          vesselNoteEl.hidden = false;
+          vesselNoteEl.textContent = race.vesselNote;
+        } else {
+          vesselNoteEl.hidden = true;
+          vesselNoteEl.textContent = "";
+        }
+
+        const lvlAttrs = [
+          { label: "Health", val: race.levelup.h, pip: "pip-h" },
+          { label: "Magicka", val: race.levelup.m, pip: "pip-m" },
+          { label: "Stamina", val: race.levelup.s, pip: "pip-s" }
+        ];
+
+        levelupEl.innerHTML = lvlAttrs.map(attr => (
+          '<div class="levelup-pill">' +
+            '<span class="levelup-attr"><span class="stat-pip ' + attr.pip + '" aria-hidden="true"></span>' + attr.label + '</span>' +
+            '<span class="levelup-val">+' + attr.val + '</span>' +
+          '</div>'
+        )).join("");
+
+        levelupBarEl.innerHTML =
+          '<div class="split-seg-h" style="width:' + ((race.levelup.h / 30) * 100).toFixed(2) + '%"></div>' +
+          '<div class="split-seg-m" style="width:' + ((race.levelup.m / 30) * 100).toFixed(2) + '%"></div>' +
+          '<div class="split-seg-s" style="width:' + ((race.levelup.s / 30) * 100).toFixed(2) + '%"></div>';
+
+        const activeCarry = isVamp ? race.vampCarry : race.carry;
+        carryEl.textContent = String(activeCarry);
+        carryNoteEl.textContent = isVamp ? "Vampire (+15 vs. living " + race.carry + ")" : "Living (Vampire: " + race.vampCarry + ")";
+        carryMeterEl.setAttribute("aria-valuenow", String(activeCarry));
+        carryFillEl.style.width = Math.min(100, (activeCarry / BASE_SCALE_MAX) * 100).toFixed(2) + "%";
+
+        const activeRegen = isVamp ? race.vampRegen : race.regen;
+        regenNoteEl.textContent = isVamp ? "Vampire rate (0-5.20 scale)" : "Living rate (0-5.20 scale)";
+
+        const regenAttrs = [
+          { label: "Health", raw: activeRegen.h, pip: "pip-h" },
+          { label: "Magicka", raw: activeRegen.m, pip: "pip-m" },
+          { label: "Stamina", raw: activeRegen.s, pip: "pip-s" }
+        ];
+
+        regenBarsEl.innerHTML = regenAttrs.map(attr => {
+          const num = parseFloat(attr.raw);
+          const pct = Math.min(100, (num / REGEN_SCALE_MAX) * 100).toFixed(2);
+          return (
+            '<div class="regen-row">' +
+              '<span class="stat-label"><span class="stat-pip ' + attr.pip + '" aria-hidden="true"></span>' + attr.label + '</span>' +
+              '<span class="stat-value">' + attr.raw + '</span>' +
+              '<div class="regen-track" role="meter" aria-label="' + attr.label + ' regeneration" aria-valuemin="0" aria-valuemax="5.2" aria-valuenow="' + num + '">' +
+                '<div class="regen-fill" style="width: ' + pct + '%;"></div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join("");
+
+        if (isVamp) {
+          vampNoteEl.hidden = false;
+          vampNoteEl.textContent = "Vampire variants inherit their living race's base attributes, level-up spread, body scale, skills, and racial ability, while adjusting carry weight and regeneration.";
+        } else {
+          vampNoteEl.hidden = true;
+          vampNoteEl.textContent = "";
+        }
+
+        physicalEl.innerHTML =
+          '<div class="physical-cell">' +
+            '<span class="physical-k">Unarmed Damage</span>' +
+            '<span class="physical-v">' + race.physical.dmg + '</span>' +
+          '</div>' +
+          '<div class="physical-cell">' +
+            '<span class="physical-k">Unarmed Reach</span>' +
+            '<span class="physical-v">' + race.physical.reach + '</span>' +
+          '</div>' +
+          '<div class="physical-cell">' +
+            '<span class="physical-k">Height (M / F)</span>' +
+            '<span class="physical-v">' + race.physical.height + '</span>' +
+          '</div>';
+
+        majorSkillsEl.innerHTML = race.major
+          .map(s => '<li class="skill-tag skill-tag-major">' + s + '</li>')
+          .join("");
+
+        minorSkillsEl.innerHTML = race.minor
+          .map(s => '<li class="skill-tag skill-tag-minor">' + s + '</li>')
+          .join("");
+      }
+
+      function selectRace(raceId, updateHash) {
+        const found = RACES.find(r => r.id === raceId);
+        if (!found) return;
+        activeRaceId = found.id;
+
+        const tabs = tablistEl.querySelectorAll(".race-tab");
+        tabs.forEach(tab => {
+          tab.setAttribute("aria-selected", tab.dataset.raceId === activeRaceId ? "true" : "false");
+        });
+
+        renderDetailPanel(found);
+        renderTable();
+
+        if (updateHash && window.location.hash !== "#" + activeRaceId) {
+          // file:// pages reject replaceState; fall back to writing location.hash
+          try {
+            history.replaceState(null, "", "#" + activeRaceId);
+          } catch (err) {
+            window.location.hash = activeRaceId;
+          }
+        }
+      }
+
+      const CORE_COLS = [
+        { key: "name", label: "Race" },
+        { key: "bh", label: "Health" },
+        { key: "bm", label: "Magicka" },
+        { key: "bs", label: "Stamina" },
+        { key: "total", label: "Total" },
+        { key: "levelup", label: "Level-Up H/M/S" },
+        { key: "carry", label: "Carry" },
+        { key: "major", label: "Major Skills (+10)" }
+      ];
+
+      const VITALS_COLS = [
+        { key: "name", label: "Race" },
+        { key: "rh", label: "H Regen" },
+        { key: "rm", label: "M Regen" },
+        { key: "rs", label: "S Regen" },
+        { key: "vampCarry", label: "Vamp Carry" },
+        { key: "vampRegen", label: "Vamp Regen H/M/S" },
+        { key: "dmg", label: "Unarmed" },
+        { key: "reach", label: "Reach" },
+        { key: "height", label: "Height M / F" }
+      ];
+
+      function getSortedRaces() {
+        const list = RACES.slice();
+        if (!sortState.col) return list;
+
+        const dirFactor = sortState.dir === "asc" ? 1 : -1;
+        list.sort((a, b) => {
+          let valA, valB;
+          switch (sortState.col) {
+            case "name":
+              return a.name.localeCompare(b.name) * dirFactor;
+            case "bh":
+              valA = a.base.h; valB = b.base.h; break;
+            case "bm":
+              valA = a.base.m; valB = b.base.m; break;
+            case "bs":
+              valA = a.base.s; valB = b.base.s; break;
+            case "total":
+              valA = a.base.total; valB = b.base.total; break;
+            case "levelup":
+              // Pack H/M/S into one number so sorting orders by Health, then Magicka, then Stamina
+              valA = a.levelup.h * 10000 + a.levelup.m * 100 + a.levelup.s;
+              valB = b.levelup.h * 10000 + b.levelup.m * 100 + b.levelup.s;
+              break;
+            case "carry":
+              valA = a.carry; valB = b.carry; break;
+            case "major":
+              return a.major.join(", ").localeCompare(b.major.join(", ")) * dirFactor;
+            case "rh":
+              valA = parseFloat(a.regen.h); valB = parseFloat(b.regen.h); break;
+            case "rm":
+              valA = parseFloat(a.regen.m); valB = parseFloat(b.regen.m); break;
+            case "rs":
+              valA = parseFloat(a.regen.s); valB = parseFloat(b.regen.s); break;
+            case "vampCarry":
+              valA = a.vampCarry; valB = b.vampCarry; break;
+            case "vampRegen":
+              valA = parseFloat(a.vampRegen.m); valB = parseFloat(b.vampRegen.m); break;
+            case "dmg":
+              valA = a.physical.dmg; valB = b.physical.dmg; break;
+            case "reach":
+              valA = a.physical.reach; valB = b.physical.reach; break;
+            case "height":
+              valA = parseFloat(a.physical.height); valB = parseFloat(b.physical.height); break;
+            default:
+              return 0;
+          }
+          if (valA !== valB) return (valA - valB) * dirFactor;
+          return a.name.localeCompare(b.name);
+        });
+        return list;
+      }
+
+      function makeStatCell(val, colorVar, maxVal, note, noteTitle) {
+        const td = document.createElement("td");
+        td.className = "matrix-stat-cell";
+        const pct = Math.min(100, (val / maxVal) * 100).toFixed(1);
+        const noteHtml = note
+          ? '<span class="matrix-val-note"' + (noteTitle ? ' title="' + noteTitle + '"' : '') + '>' + note + '</span>'
+          : "";
+        td.innerHTML =
+          '<span class="matrix-val">' + val + noteHtml + '</span>' +
+          '<div class="matrix-mini-track" aria-hidden="true">' +
+            '<div class="matrix-mini-fill" style="width:' + pct + '%;background:' + colorVar + ';"></div>' +
+          '</div>';
+        return td;
+      }
+
+      function renderTableHead() {
+        const cols = matrixView === "core" ? CORE_COLS : VITALS_COLS;
+        compareTheadEl.innerHTML =
+          '<tr>' +
+            cols.map(col => {
+              let ariaSort = "none";
+              let glyph = "";
+              if (sortState.col === col.key) {
+                ariaSort = sortState.dir === "asc" ? "ascending" : "descending";
+                glyph = sortState.dir === "asc" ? "\u25B2" : "\u25BC";
+              }
+              return (
+                '<th scope="col" aria-sort="' + ariaSort + '" data-col="' + col.key + '">' +
+                  '<button type="button" class="sort-btn" data-sort="' + col.key + '">' +
+                    '<span>' + col.label + '</span>' +
+                    '<span class="sort-indicator" aria-hidden="true">' + glyph + '</span>' +
+                  '</button>' +
+                '</th>'
+              );
+            }).join("") +
+          '</tr>';
+
+        compareTheadEl.querySelectorAll(".sort-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const col = btn.dataset.sort;
+            if (sortState.col === col) {
+              sortState.dir = sortState.dir === "asc" ? "desc" : "asc";
+            } else {
+              sortState.col = col;
+              sortState.dir = (col === "name" || col === "major") ? "asc" : "desc";
+            }
+            renderTable();
+          });
+        });
+      }
+
+      function renderTable() {
+        renderTableHead();
+        const rows = getSortedRaces();
+        compareTbodyEl.innerHTML = "";
+
+        rows.forEach(race => {
+          const tr = document.createElement("tr");
+          if (race.id === activeRaceId) {
+            tr.className = "is-active-race";
+          }
+
+          const tdName = document.createElement("td");
+          const raceBtn = document.createElement("button");
+          raceBtn.type = "button";
+          raceBtn.className = "race-link-btn";
+          raceBtn.innerHTML =
+            '<span class="race-mini-svg" aria-hidden="true">' + race.svg + '</span>' +
+            '<span>' + race.name + '</span>';
+          raceBtn.addEventListener("click", () => {
+            selectRace(race.id, true);
+            panelEl.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            panelEl.focus({ preventScroll: true });
+          });
+          tdName.appendChild(raceBtn);
+          tr.appendChild(tdName);
+
+          if (matrixView === "core") {
+            tr.appendChild(makeStatCell(race.base.h, "var(--stat-h)", BASE_SCALE_MAX));
+            tr.appendChild(makeStatCell(race.base.m, "var(--stat-m)", BASE_SCALE_MAX, race.id === "altmer" ? "(+100)" : "", race.vesselNote || ""));
+            tr.appendChild(makeStatCell(race.base.s, "var(--stat-s)", BASE_SCALE_MAX));
+
+            const tdTotal = document.createElement("td");
+            tdTotal.innerHTML = '<span class="total-badge">' + race.base.total + '</span>';
+            tr.appendChild(tdTotal);
+
+            const tdLvl = document.createElement("td");
+            tdLvl.className = "mono-cell";
+            tdLvl.textContent = race.levelup.h + " / " + race.levelup.m + " / " + race.levelup.s;
+            tr.appendChild(tdLvl);
+
+            tr.appendChild(makeStatCell(race.carry, "var(--stat-carry)", BASE_SCALE_MAX));
+
+            const tdMajor = document.createElement("td");
+            tdMajor.textContent = race.major.join(", ");
+            tr.appendChild(tdMajor);
+          } else {
+            tr.appendChild(makeStatCell(race.regen.h, "var(--stat-h)", 1.0));
+            tr.appendChild(makeStatCell(race.regen.m, "var(--stat-m)", 3.0));
+            tr.appendChild(makeStatCell(race.regen.s, "var(--stat-s)", 5.0));
+
+            const tdVCarry = document.createElement("td");
+            tdVCarry.className = "mono-cell";
+            tdVCarry.textContent = String(race.vampCarry);
+            tr.appendChild(tdVCarry);
+
+            const tdVRegen = document.createElement("td");
+            tdVRegen.className = "mono-muted";
+            tdVRegen.textContent = race.vampRegen.h + " / " + race.vampRegen.m + " / " + race.vampRegen.s;
+            tr.appendChild(tdVRegen);
+
+            const tdDmg = document.createElement("td");
+            tdDmg.className = "mono-cell";
+            tdDmg.textContent = String(race.physical.dmg);
+            tr.appendChild(tdDmg);
+
+            const tdReach = document.createElement("td");
+            tdReach.className = "mono-muted";
+            tdReach.textContent = String(race.physical.reach);
+            tr.appendChild(tdReach);
+
+            const tdHeight = document.createElement("td");
+            tdHeight.className = "mono-muted";
+            tdHeight.textContent = race.physical.height;
+            tr.appendChild(tdHeight);
+          }
+
+          compareTbodyEl.appendChild(tr);
+        });
+      }
+
+      function setupToggles() {
+        document.querySelectorAll("[data-exit-mode]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            exitMode = btn.dataset.exitMode;
+            document.querySelectorAll("[data-exit-mode]").forEach(b => {
+              b.setAttribute("aria-pressed", b.dataset.exitMode === exitMode ? "true" : "false");
+            });
+            const found = RACES.find(r => r.id === activeRaceId);
+            if (found) renderExits(found);
+          });
+        });
+
+        document.querySelectorAll("[data-variant]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            variantMode = btn.dataset.variant;
+            document.querySelectorAll("[data-variant]").forEach(b => {
+              b.setAttribute("aria-pressed", b.dataset.variant === variantMode ? "true" : "false");
+            });
+            const found = RACES.find(r => r.id === activeRaceId);
+            if (found) renderDetailPanel(found);
+          });
+        });
+
+        document.querySelectorAll("[data-matrix-view]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            matrixView = btn.dataset.matrixView;
+            sortState = { col: null, dir: "asc" };
+            document.querySelectorAll("[data-matrix-view]").forEach(b => {
+              b.setAttribute("aria-pressed", b.dataset.matrixView === matrixView ? "true" : "false");
+            });
+            renderTable();
+          });
+        });
+      }
+
+      function readHashAndSelect() {
+        const rawHash = window.location.hash.replace(/^#/, "").trim().toLowerCase();
+        const matched = RACES.find(r => r.id === rawHash);
+        if (matched) {
+          selectRace(matched.id, false);
+        } else {
+          // Skip the hash on initial load so the landing URL stays clean
+          selectRace("imperial", false);
+        }
+      }
+
+      buildTabs();
+      setupToggles();
+      readHashAndSelect();
+
+      window.addEventListener("hashchange", () => {
+        const rawHash = window.location.hash.replace(/^#/, "").trim().toLowerCase();
+        const matched = RACES.find(r => r.id === rawHash);
+        if (matched && matched.id !== activeRaceId) {
+          selectRace(matched.id, false);
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

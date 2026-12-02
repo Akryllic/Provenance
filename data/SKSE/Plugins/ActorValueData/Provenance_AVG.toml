@@ -1,0 +1,57 @@
+# Provenance stacking counters, for Actor Value Generator.
+#
+# Each counter is an adaptive extra value, stored per actor and saved exactly as an actor value is.
+# A global would be one number for the whole game, so perk tiers keyed to it would buff every NPC of
+# the race at the same time.
+#
+# alias + plugins mean that inside Provenance.esp and anything mastering it, a condition
+# written against Variable01 or Variable02 reads these instead. The redirect is scoped to those
+# plugins, so what any other mod keeps in Variable01 and Variable02 is untouched. That matters:
+# vanilla BYOH adoption writes Variable02 and Variable08, and Simple Follower Framework writes
+# Variable04, so no vanilla variable slot is actually free across a full load order.
+
+[Apo_OathForgedStacks]
+type = "Adaptive"
+alias = "Variable01"
+plugins = ["Provenance.esp", "Provenance - Paths of Empyrean.esp"]
+
+[Apo_GreenPactStacks]
+type = "Adaptive"
+alias = "Variable02"
+plugins = ["Provenance.esp"]
+
+# The Paths of Empyrean patch overrides the Nord perk and ability, so it is named here too rather than left to AVG passing the alias down.
+[Apo_SovngardeMettleStacks]
+type = "Adaptive"
+alias = "Variable03"
+plugins = ["Provenance.esp", "Provenance - Paths of Empyrean.esp"]
+
+[Apo_HistSapStacks]
+type = "Adaptive"
+alias = "Variable04"
+plugins = ["Provenance.esp", "Provenance - Paths of Empyrean.esp"]
+
+[Apo_ResonanceStacks]
+type = "Adaptive"
+alias = "Variable05"
+plugins = ["Provenance.esp", "Provenance - Paths of Empyrean.esp"]
+
+[Apo_CinderEdgeStacks]
+type = "Adaptive"
+alias = "Variable06"
+plugins = ["Provenance.esp", "Provenance - Paths of Empyrean.esp"]
+
+[Apo_LegionDisciplineStacks]
+type = "Adaptive"
+alias = "Variable07"
+plugins = ["Provenance.esp", "Provenance - Paths of Empyrean.esp"]
+
+[Apo_LunarRhythmStacks]
+type = "Adaptive"
+alias = "Variable08"
+plugins = ["Provenance.esp", "Provenance - Paths of Empyrean.esp"]
+
+[Apo_DirenniRiposteStacks]
+type = "Adaptive"
+alias = "Variable09"
+plugins = ["Provenance.esp", "Provenance - Paths of Empyrean.esp"]

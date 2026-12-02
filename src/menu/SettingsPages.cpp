@@ -1,0 +1,535 @@
+#include "PCH.h"
+#include "MenuInternal.h"
+
+#include <algorithm>
+#include <atomic>
+#include <iterator>
+#include <string>
+#include <string_view>
+
+#include "GreenPact.h"
+#include "Hud.h"
+#include "Racials.h"
+#include "Settings.h"
+
+namespace MenuDetail
+{
+    namespace
+    {
+        int g_orcOverride{ 0 };
+        int g_bosmerOverride{ 0 };
+        int g_mettleOverride{ 0 };
+        int g_histSapOverride{ 0 };
+        int g_resonanceOverride{ 0 };
+        int g_cinderEdgeOverride{ 0 };
+        int g_legionOverride{ 0 };
+        int g_lunarOverride{ 0 };
+        int g_riposteOverride{ 0 };
+        int g_hitLogCount{ 20 };
+        int g_animTagLogCount{ 20 };
+
+        // Applies the value while you drag so you see it change, and only writes the INI once you let go
+        void SliderSettingLocal(const char* a_label, std::atomic<float>& a_value, std::string_view a_iniKey,
+                                float a_min, float a_max, const char* a_format, const char* a_tooltip)
+        {
+            float value = std::clamp(a_value.load(), a_min, a_max);
+            if (FUCK::SliderFloat(a_label, &value, a_min, a_max, a_format)) {
+                a_value.store(std::clamp(value, a_min, a_max));
+            }
+            if (a_tooltip && *a_tooltip) {
+                FUCK::SetTooltip(a_tooltip);
+            }
+            if (FUCK::IsItemDeactivatedAfterEdit()) {
+                const float saved = a_value.load();
+                logger::info("Menu: {} = {}", a_iniKey, saved);
+                Settings::SaveSetting(a_iniKey, saved);
+            }
+        }
+
+        void SliderSettingInt(const char* a_label, std::atomic<std::int32_t>& a_value, std::string_view a_iniKey,
+                              int a_min, int a_max, const char* a_tooltip)
+        {
+            int value = std::clamp(static_cast<int>(a_value.load()), a_min, a_max);
+            if (FUCK::SliderInt(a_label, &value, a_min, a_max, "%d")) {
+                a_value.store(std::clamp(value, a_min, a_max));
+            }
+            if (a_tooltip && *a_tooltip) {
+                FUCK::SetTooltip(a_tooltip);
+            }
+            if (FUCK::IsItemDeactivatedAfterEdit()) {
+                const auto saved = a_value.load();
+                logger::info("Menu: {} = {}", a_iniKey, saved);
+                Settings::SaveSetting(a_iniKey, static_cast<float>(saved));
+            }
+        }
+
+        // Mod Attack Damage already covers power attacks, so ticking one clears the other
+        void ExclusiveCheckbox(const char* a_label, RE::TESGlobal* a_global, SwitchView& a_view,
+                               std::string_view a_name, std::string_view a_iniKey, RE::TESGlobal* a_other,
+                               SwitchView& a_otherView, std::string_view a_otherName, std::string_view a_otherIniKey,
+                               const char* a_tooltip)
+        {
+            bool on = a_view.shown.load() != 0.0f;
+            if (FUCK::Checkbox(a_label, &on)) {
+                Post(a_global, a_view, a_name, a_iniKey, on ? 1.0f : 0.0f);
+                if (on && a_otherView.shown.load() != 0.0f) {
+                    Post(a_other, a_otherView, a_otherName, a_otherIniKey, 0.0f);
+                }
+            }
+            if (a_tooltip && *a_tooltip) {
+                FUCK::SetTooltip(a_tooltip);
+            }
+        }
+
+        [[nodiscard]] std::string GainSectionLabel(const std::string& a_section)
+        {
+            constexpr std::string_view suffix = "Race";
+            if (a_section.size() > suffix.size() && a_section.ends_with(suffix)) {
+                return a_section.substr(0, a_section.size() - suffix.size());
+            }
+            return a_section;
+        }
+
+        void GainSlider(const std::string& a_section, const char* a_label, RE::ActorValue a_actorValue,
+                        std::int32_t a_current)
+        {
+            int value = std::clamp(static_cast<int>(a_current), 0, Settings::MAX_GAIN);
+            FUCK::SetNextItemWidth(-1.0f);
+            if (FUCK::SliderInt(a_label, &value, 0, Settings::MAX_GAIN, "%d")) {
+                Settings::SetGain(a_section, a_actorValue, std::clamp(value, 0, Settings::MAX_GAIN));
+            }
+            if (FUCK::IsItemDeactivatedAfterEdit()) {
+                Settings::PersistGain(a_section, a_actorValue);
+            }
+        }
+
+        class GameplayBalancePage : public FUCK::ITool
+        {
+        public:
+            const char* Name() const override { return "Gameplay & Balance"; }
+            const char* Group() const override { return "Provenance"; }
+
+            void Draw() override
+            {
+                const auto card = LatestCard();
+                if (!card) {
+                    FUCK::TextDisabled("%s", "Reading your settings...");
+                    return;
+                }
+
+                auto& s = State();
+                FUCK::SeparatorText("Drawback System");
+
+                if (!s.racialNegatives) {
+                    FUCK::TextColored(BAD, "Apo_Prov_Core_RacialNegativesSetting not found.");
+                    return;
+                }
+
+                bool enabled = s.negativesView.shown.load() != 0.0f;
+                if (FUCK::Checkbox("Racial Drawbacks", &enabled)) {
+                    Post(s.racialNegatives, s.negativesView, GLOBAL_RACIAL_NEGATIVES, "RacialDrawbacks",
+                         enabled ? 1.0f : 0.0f);
+                    if (!enabled) {
+                        RunOnGame([]() { Racials::ClearBosmerOathPenalty(); });
+                    }
+                }
+                FUCK::SetTooltip(
+                    "Every race trades a strength for a weakness: elemental weaknesses, weaker healing,\n"
+                    "heavier armour, the Green Pact ban on harvesting, and so on.\n\n"
+                    "Toggle this to keep every racial strength and disable the negatives.\n"
+                    "Takes effect immediately.");
+
+                bool mastery = s.masteryView.shown.load() != 0.0f;
+                if (FUCK::Checkbox("Drawback Mastery Progression", &mastery)) {
+                    s.drawbackMastery = mastery;
+                    Post(s.drawbackMasteryGlobal, s.masteryView, GLOBAL_DRAWBACK_MASTERY, "DrawbackMastery",
+                         mastery ? 1.0f : 0.0f);
+                }
+                FUCK::SetTooltip(
+                    "Lets the skills and perks named for each drawback halve it and then remove it.\n"
+                    "The My Bloodline page lists them for your race.\n\n"
+                    "Turn off to keep every drawback at full strength.");
+
+                int pactMode = static_cast<int>(GreenPact::CurrentMode());
+                const char* pactModes[] = { "Block Harvesting", "Allow with Penalty Spell", "Off" };
+                if (FUCK::Combo("Bosmer Green Pact", &pactMode, pactModes, static_cast<int>(std::size(pactModes)))) {
+                    const auto mode = static_cast<GreenPact::Mode>(pactMode);
+                    GreenPact::SetMode(mode);
+                    Settings::SaveSetting("GreenPactMode", static_cast<float>(pactMode));
+                    if (mode == GreenPact::Mode::kOff) {
+                        RunOnGame([]() { Racials::ClearBosmerOathPenalty(); });
+                    }
+                    logger::info("Menu: GreenPactMode = {}", pactMode);
+                }
+                FUCK::SetTooltip(
+                    "Controls how the Green Pact treats flora and wood harvesting for Bosmer.\n\n"
+                    "Block Harvesting: blocks activation of forbidden plants and trees.\n"
+                    "Allow with Penalty Spell: allows harvesting but casts the Green Pact Oath penalty spell.\n"
+                    "Off: no harvesting restriction and no forbidden food penalty, the rest of Bosmer stays.");
+
+                if (!enabled) {
+                    FUCK::Spacing();
+                    FUCK::TextDisabled("Racial abilities below are unavailable while drawbacks are off.");
+                }
+                FUCK::BeginDisabled(!enabled);
+
+                FUCK::SeparatorText("Dunmer");
+                SliderSettingLocal("Veloth's Pyre", s.pyreHealth, "PyreHealth", 0.0f,
+                                   static_cast<float>(PYRE_HEALTH_MAX), "%.0f%% health",
+                                   "Health a Dunmer must drop to before Veloth's Pyre fires, once per fight.\n"
+                                   "Set to 0 to disable.");
+
+                FUCK::SeparatorText("Nord");
+                SliderSettingLocal("Thu'um Rekindled", s.thuumCooldown, "ThuumCooldown", 0.0f,
+                                   static_cast<float>(THUUM_CUT_MAX), "%.0f%% off",
+                                   "Share of the remaining shout cooldown a Nord's kill removes, once per shout.\n"
+                                   "Set to 0 to disable.");
+
+                ExclusiveCheckbox("Melee & Power Attacks", s.thuumMelee, s.meleeView, GLOBAL_THUUM_MELEE, "ThuumMelee",
+                                  s.thuumPower, s.powerView, GLOBAL_THUUM_POWER, "ThuumPower",
+                                  "Enables the Thu'um Rekindled bonus for both melee and power attacks.");
+
+                ExclusiveCheckbox("Power Attacks Only", s.thuumPower, s.powerView, GLOBAL_THUUM_POWER, "ThuumPower",
+                                  s.thuumMelee, s.meleeView, GLOBAL_THUUM_MELEE, "ThuumMelee",
+                                  "Enables the Thu'um Rekindled bonus for power attacks only.\n"
+                                  "Turning one of these on turns the other off so the two never multiply.");
+
+                if (!s.thuumMelee || !s.thuumPower) {
+                    FUCK::TextColored(BAD, "  Apo_Prov_Nord_ThuumMeleeSetting/ThuumPowerSetting not found.");
+                }
+
+                FUCK::EndDisabled();
+
+                FUCK::SeparatorText("Redguard");
+                auto& shehai = Racials::Shehai();
+                SliderSettingInt("Shehai steps", shehai.hits, "ShehaiHits", 2, 6,
+                                 "Blade strikes or combat dodges in Redguard stance that awaken the Shehai.");
+
+                SliderSettingLocal("Shehai window", shehai.window, "ShehaiWindow", 1.0f, 10.0f, "%.1f s",
+                                   "How long you have between steps before the combo count resets.");
+
+                SliderSettingLocal("Shehai blow gap", shehai.gap, "ShehaiGap", 0.0f, 1.0f, "%.2f s",
+                                   "Shortest gap between two blows that both count, so a single dual-wield swing does not count twice.");
+
+                FUCK::SeparatorText("Orsimer");
+                SliderSettingLocal(
+                    "Bloodthirst", s.bloodthirst, "Bloodthirst", 0.0f, BLOODTHIRST_MAX, "%.1f%% a hit",
+                    "Health an Orsimer's melee hit returns at ten Oath-Forged stacks.\n"
+                    "With Precision installed this is a share of the blow's damage; without it, a share of max health.\n"
+                    "Set to 0 to disable.");
+
+                if (card->precisionDriving) {
+                    FUCK::TextDisabled("  Precision found: returns %.0f%% of a blow's damage at ten stacks.",
+                                       card->bloodthirstDamageShare * 100.0f);
+                } else {
+                    FUCK::TextDisabled("  Precision not found: returns a share of max health instead.");
+                }
+
+                FUCK::SeparatorText("HUD");
+                bool counterHud = Hud::Enabled();
+                if (FUCK::Checkbox("Racial Counter", &counterHud)) {
+                    Hud::SetEnabled(counterHud);
+                }
+                FUCK::SetTooltip(
+                    "Shows your race's counter above the health bar with a per-race emblem, segments and timer bar.\n"
+                    "It shows in combat and while stacks or buffs remain, then fades out.\n\n"
+                    "Drag or resize it while this menu is open.");
+
+                FUCK::BeginDisabled(!counterHud);
+
+                int hudStyle = static_cast<int>(Hud::CurrentStyle());
+                const char* hudStyles[] = { "Angled Bar", "Runic Diamonds", "Minimal Pips" };
+                if (FUCK::Combo("Counter Style", &hudStyle, hudStyles, static_cast<int>(std::size(hudStyles)))) {
+                    Hud::SetStyle(static_cast<Hud::Style>(hudStyle));
+                }
+                FUCK::SetTooltip("Changes how each stack segment is drawn on the HUD widget.");
+
+                int hudBackdrop = static_cast<int>(Hud::CurrentBackdrop());
+                const char* hudBackdrops[] = { "Off", "Glass Plate", "Soft Vignette" };
+                if (FUCK::Combo("Backdrop", &hudBackdrop, hudBackdrops, static_cast<int>(std::size(hudBackdrops)))) {
+                    Hud::SetBackdrop(static_cast<Hud::Backdrop>(hudBackdrop));
+                }
+                FUCK::SetTooltip(
+                    "Off: floating elements only.\n"
+                    "Glass Plate: crisp dark translucent card with border.\n"
+                    "Soft Vignette: subtle feathered dark shadow behind the counter, like subtitle shading.");
+
+                bool showEmblem = Hud::ShowEmblem();
+                if (FUCK::Checkbox("Race Emblem", &showEmblem)) {
+                    Hud::SetShowEmblem(showEmblem);
+                }
+                FUCK::SetTooltip("Shows the per-race diamond emblem beside the HUD counter.");
+
+                bool decayBar = Hud::DecayBar();
+                if (FUCK::Checkbox("Decay & Buff Timer Bar", &decayBar)) {
+                    Hud::SetDecayBar(decayBar);
+                }
+                FUCK::SetTooltip(
+                    "Draws a thin timer bar underneath the segments that drains as stacks cool down or a crisis buff expires.");
+
+                bool showLabel = Hud::ShowLabel();
+                if (FUCK::Checkbox("Counter Label & Readout", &showLabel)) {
+                    Hud::SetShowLabel(showLabel);
+                }
+                FUCK::SetTooltip(
+                    "Shows the signature ability name and numeric stack readout in Arcane Nine lettering above the segments.");
+
+                bool alwaysShow = Hud::AlwaysShow();
+                if (FUCK::Checkbox("Always Show", &alwaysShow)) {
+                    Hud::SetAlwaysShow(alwaysShow);
+                }
+                FUCK::SetTooltip("Keeps the HUD counter visible out of combat at zero stacks instead of fading out.");
+
+                FUCK::EndDisabled();
+
+                FUCK::Spacing();
+                if (FUCK::Button("Reset to Defaults")) {
+                    Hud::ResetDefaults();
+
+                    Post(s.racialNegatives, s.negativesView, GLOBAL_RACIAL_NEGATIVES, "RacialDrawbacks", 1.0f);
+                    s.drawbackMastery = true;
+                    Post(s.drawbackMasteryGlobal, s.masteryView, GLOBAL_DRAWBACK_MASTERY, "DrawbackMastery", 1.0f);
+                    GreenPact::SetMode(GreenPact::Mode::kBlock);
+                    Settings::SaveSetting("GreenPactMode", 0.0f);
+
+                    s.pyreHealth = PYRE_HEALTH_SHIPPED;
+                    Settings::SaveSetting("PyreHealth", PYRE_HEALTH_SHIPPED);
+
+                    s.thuumCooldown = THUUM_CUT_FALLBACK;
+                    Settings::SaveSetting("ThuumCooldown", THUUM_CUT_FALLBACK);
+
+                    Post(s.thuumMelee, s.meleeView, GLOBAL_THUUM_MELEE, "ThuumMelee", THUUM_MELEE_SHIPPED);
+                    Post(s.thuumPower, s.powerView, GLOBAL_THUUM_POWER, "ThuumPower", THUUM_POWER_SHIPPED);
+
+                    s.bloodthirst = BLOODTHIRST_FALLBACK;
+                    Settings::SaveSetting("Bloodthirst", BLOODTHIRST_FALLBACK);
+
+                    auto& sh = Racials::Shehai();
+                    sh.hits = SHEHAI_HITS_FALLBACK;
+                    sh.window = SHEHAI_WINDOW_FALLBACK;
+                    sh.gap = SHEHAI_GAP_FALLBACK;
+                    Settings::SaveSetting("ShehaiHits", static_cast<float>(SHEHAI_HITS_FALLBACK));
+                    Settings::SaveSetting("ShehaiWindow", SHEHAI_WINDOW_FALLBACK);
+                    Settings::SaveSetting("ShehaiGap", SHEHAI_GAP_FALLBACK);
+                }
+            }
+        };
+
+        class LevelUpAttributesPage : public FUCK::ITool
+        {
+        public:
+            const char* Name() const override { return "Level-Up Attributes"; }
+            const char* Group() const override { return "Provenance"; }
+
+            void Draw() override
+            {
+                const auto sections = Settings::GainSections();
+                if (sections.empty()) {
+                    FUCK::TextColored(BAD, "No attribute sections found in Provenance.ini.");
+                    return;
+                }
+
+                FUCK::TextDisabled(
+                    "Points gained when you pick that attribute on levelling up (standard total: 30 pts).");
+                FUCK::TextDisabled("Default covers any race the INI does not name, including custom ones.");
+                FUCK::Spacing();
+
+                if (!FUCK::BeginTable("levelup", 5, FUCK::TableFlags::kSizingStretchSame)) {
+                    return;
+                }
+
+                FUCK::TableSetupColumn("Race", FUCK::TableColumnFlags::kWidthFixed, 110.0f);
+                FUCK::TableSetupColumn("Health", FUCK::TableColumnFlags::kWidthStretch, 1.0f);
+                FUCK::TableSetupColumn("Magicka", FUCK::TableColumnFlags::kWidthStretch, 1.0f);
+                FUCK::TableSetupColumn("Stamina", FUCK::TableColumnFlags::kWidthStretch, 1.0f);
+                FUCK::TableSetupColumn("Total", FUCK::TableColumnFlags::kWidthFixed, 110.0f);
+                FUCK::TableHeadersRow();
+
+                for (const auto& section : sections) {
+                    const auto gains = Settings::GetGainsForSection(section);
+                    const std::int32_t total = gains.health + gains.magicka + gains.stamina;
+
+                    FUCK::PushID(section.c_str());
+                    FUCK::TableNextRow();
+
+                    FUCK::TableNextColumn();
+                    FUCK::Text("%s", GainSectionLabel(section).c_str());
+
+                    FUCK::TableNextColumn();
+                    GainSlider(section, "##health", RE::ActorValue::kHealth, gains.health);
+
+                    FUCK::TableNextColumn();
+                    GainSlider(section, "##magicka", RE::ActorValue::kMagicka, gains.magicka);
+
+                    FUCK::TableNextColumn();
+                    GainSlider(section, "##stamina", RE::ActorValue::kStamina, gains.stamina);
+
+                    FUCK::TableNextColumn();
+                    FUCK::TextColored(total == Settings::STANDARD_TOTAL ? GOOD : WARN, "Total: %d pts", total);
+
+                    FUCK::PopID();
+                }
+
+                FUCK::EndTable();
+
+                FUCK::Spacing();
+                if (FUCK::Button("Reset All to Defaults")) {
+                    Settings::ResetGainsToDefaults();
+                }
+                FUCK::SameLine();
+                FUCK::TextDisabled("Saved to the INI as you change them, and applied on your next level up.");
+            }
+        };
+
+        class DiagnosticsPage : public FUCK::ITool
+        {
+        public:
+            const char* Name() const override { return "Diagnostics"; }
+            const char* Group() const override { return "Provenance"; }
+
+            void Draw() override
+            {
+                const auto card = LatestCard();
+                if (!card) {
+                    FUCK::TextDisabled("%s", "Reading the game...");
+                    return;
+                }
+                const auto& snap = card->snap;
+
+                if (FUCK::CollapsingHeader("Crosshair (Green Pact Inspector)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    FUCK::TextUnformatted(card->crosshair.c_str());
+                }
+
+                if (FUCK::CollapsingHeader("Shouts (Recovery Inspector)", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (!snap.voiceBlockFound) {
+                        FUCK::TextColored(BAD, "No high process on the player yet.");
+                    } else {
+                        FUCK::Text("Recovery   %.2f s (record %.2f s)", snap.voiceRecovery, snap.shoutWordRecovery);
+                        FUCK::Text("Shout      %s (word %d)", snap.shoutName.c_str(), snap.shoutWord);
+                        FUCK::Text("State      %d", snap.voiceState);
+                        FUCK::Text("Elapsed    %.2f s", snap.voiceElapsed);
+                        FUCK::TextDisabled("Shout and word blank out well before recovery reaches zero.");
+                    }
+                }
+
+                if (FUCK::CollapsingHeader("Stack Override Testers", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    if (!snap.avgReady) {
+                        FUCK::TextColored(BAD, "Actor Value Generator missing, counters inert.");
+                    } else {
+                        FUCK::Text("Oath-Forged      %d of 10", snap.orcStacks);
+                        FUCK::Text("Green Pact Oath  %d of 6", snap.bosmerStacks);
+
+                        FUCK::SliderInt("Oath-Forged Override", &g_orcOverride, 0, 10);
+                        if (FUCK::Button("Apply Oath-Forged")) {
+                            RunOnGame([value = g_orcOverride]() { Racials::DebugSetOrcStacks(value); });
+                        }
+
+                        FUCK::SliderInt("Green Pact Oath Override", &g_bosmerOverride, 0, 6);
+                        if (FUCK::Button("Apply Green Pact Oath")) {
+                            RunOnGame([value = g_bosmerOverride]() { Racials::DebugSetBosmerStacks(value); });
+                        }
+
+                        FUCK::Text("Sovngarde's Mettle  %d of 5", snap.mettleStacks);
+                        FUCK::SliderInt("Sovngarde's Mettle Override", &g_mettleOverride, 0, 5);
+                        if (FUCK::Button("Apply Sovngarde's Mettle")) {
+                            RunOnGame([value = g_mettleOverride]() { Racials::DebugSetMettleStacks(value); });
+                        }
+
+                        FUCK::Text("Hist-Sap Surge      %d of 4", snap.histSapStacks);
+                        FUCK::SliderInt("Hist-Sap Surge Override", &g_histSapOverride, 0, 4);
+                        if (FUCK::Button("Apply Hist-Sap Surge")) {
+                            RunOnGame([value = g_histSapOverride]() { Racials::DebugSetHistSapStacks(value); });
+                        }
+
+                        FUCK::Text("Aetherial Resonance %d of 5", snap.resonanceStacks);
+                        FUCK::SliderInt("Aetherial Resonance Override", &g_resonanceOverride, 0, 5);
+                        if (FUCK::Button("Apply Aetherial Resonance")) {
+                            RunOnGame([value = g_resonanceOverride]() { Racials::DebugSetResonanceStacks(value); });
+                        }
+
+                        FUCK::Text("Cinder-Edge         %d of 3", snap.cinderEdgeStacks);
+                        FUCK::SliderInt("Cinder-Edge Override", &g_cinderEdgeOverride, 0, 3);
+                        if (FUCK::Button("Apply Cinder-Edge")) {
+                            RunOnGame([value = g_cinderEdgeOverride]() { Racials::DebugSetCinderEdgeStacks(value); });
+                        }
+
+                        FUCK::Text("Legion Discipline   %d of 5", snap.legionStacks);
+                        FUCK::SliderInt("Legion Discipline Override", &g_legionOverride, 0, 5);
+                        if (FUCK::Button("Apply Legion Discipline")) {
+                            RunOnGame([value = g_legionOverride]() { Racials::DebugSetLegionStacks(value); });
+                        }
+
+                        FUCK::Text("Lunar Rhythm        %d of 5", snap.lunarRhythmStacks);
+                        FUCK::SliderInt("Lunar Rhythm Override", &g_lunarOverride, 0, 5);
+                        if (FUCK::Button("Apply Lunar Rhythm")) {
+                            RunOnGame([value = g_lunarOverride]() { Racials::DebugSetLunarRhythmStacks(value); });
+                        }
+
+                        FUCK::Text("Direnni Riposte     %d of 3", snap.riposteStacks);
+                        FUCK::SliderInt("Direnni Riposte Override", &g_riposteOverride, 0, 3);
+                        if (FUCK::Button("Apply Direnni Riposte")) {
+                            RunOnGame([value = g_riposteOverride]() { Racials::DebugSetRiposteStacks(value); });
+                        }
+                    }
+                }
+
+                if (FUCK::CollapsingHeader("Logging", ImGuiTreeNodeFlags_DefaultOpen)) {
+                    const auto level = spdlog::get_level();
+                    const auto levelButton = [&](const char* a_label, spdlog::level::level_enum a_level) {
+                        if (level == a_level) {
+                            FUCK::TextColored(GOOD, "[%s]", a_label);
+                        } else if (FUCK::Button(a_label)) {
+                            spdlog::set_level(a_level);
+                            spdlog::flush_on(a_level);
+                            logger::info("Log level set to {}.", a_label);
+                        }
+                    };
+
+                    FUCK::Text("Level:");
+                    FUCK::SameLine();
+                    levelButton("info", spdlog::level::info);
+                    FUCK::SameLine();
+                    levelButton("debug", spdlog::level::debug);
+                    FUCK::SameLine();
+                    levelButton("trace", spdlog::level::trace);
+                    FUCK::TextDisabled("debug logs every stack change, hit classification and combat exit.");
+
+                    FUCK::SeparatorText("Hit Log");
+                    FUCK::SliderInt("Hits to log", &g_hitLogCount, 1, 100);
+                    if (FUCK::Button(snap.hitLogRemaining > 0 ? "Stop Hit Log" : "Start Hit Log")) {
+                        RunOnGame([value = snap.hitLogRemaining > 0 ? 0 : g_hitLogCount]() {
+                            Racials::StartHitLog(value);
+                        });
+                    }
+                    if (snap.hitLogRemaining > 0) {
+                        FUCK::SameLine();
+                        FUCK::TextColored(GOOD, "%d to go", snap.hitLogRemaining);
+                    }
+
+                    FUCK::SeparatorText("Dodge Tag Log");
+                    FUCK::SliderInt("Tags to log", &g_animTagLogCount, 1, 100);
+                    if (FUCK::Button(snap.animTagLogRemaining > 0 ? "Stop Dodge Tag Log" : "Start Dodge Tag Log")) {
+                        RunOnGame([value = snap.animTagLogRemaining > 0 ? 0 : g_animTagLogCount]() {
+                            Racials::StartAnimTagLog(value);
+                        });
+                    }
+                    if (snap.animTagLogRemaining > 0) {
+                        FUCK::SameLine();
+                        FUCK::TextColored(GOOD, "%d to go", snap.animTagLogRemaining);
+                    }
+                }
+            }
+        };
+
+        GameplayBalancePage g_gameplayBalancePage;
+        LevelUpAttributesPage g_levelUpAttributesPage;
+        DiagnosticsPage g_diagnosticsPage;
+    }
+
+    void RegisterSettingsPages()
+    {
+        FUCK::RegisterTool(&g_gameplayBalancePage);
+        FUCK::RegisterTool(&g_levelUpAttributesPage);
+        FUCK::RegisterTool(&g_diagnosticsPage);
+    }
+}
