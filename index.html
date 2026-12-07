@@ -4,346 +4,445 @@
   <script>document.documentElement.classList.add('js');</script>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="theme-color" content="#131217">
+  <meta name="theme-color" content="#0d0d0d">
   <title>Provenance 2.0 - Interactive Stat &amp; Matrix Explorer</title>
   <meta name="description" content="Compare all ten Skyrim races in Provenance 2.0: base attributes, regeneration, vampire deltas, physical profiles, skills, level-up spreads, reactive loops, and Standalone, Paths of Empyrean, and SimonRim mastery exits.">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Provenance 2.0 - Interactive Stat &amp; Matrix Explorer">
   <meta property="og:description" content="A roleplay focused Skyrim race overhaul where every bloodline's strength breeds its own vulnerability and mastery.">
+  <meta property="og:image" content="https://akryllic.github.io/Provenance/docs/web/provenance-hero-art.jpg">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600;700&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Newsreader:ital,opsz,wght@0,6..72,500;0,6..72,600;0,6..72,700;1,6..72,400;1,6..72,500&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,300;0,400;0,500;0,600;0,700;1,400&display=swap" rel="stylesheet">
   <style>
     :root {
-      --bg: #131217;
-      --surface: #1B1921;
-      --surface-2: #24222D;
-      --inset: #0E0D12;
-      --line: #353042;
-      --line-soft: rgba(234, 228, 220, 0.10);
-      --line-strong: rgba(234, 228, 220, 0.22);
+      --accent: #6fd4e8;
+      --accent-bright: #00d4f5;
+      --bg: #0d0d0d;
+      --panel: #101010;
+      --raise: #151515;
+      --track: #080808;
+      --line: rgba(255, 255, 255, 0.10);
+      --line-2: rgba(255, 255, 255, 0.22);
+      --ink: #ffffff;
+      --muted: #b0b0b4;
+      --dim: #7a7a80;
 
-      --ink: #EAE4DC;
-      --ink-2: #A5A0AE;
-      --ink-muted: #6E6978;
+      --warn: #E8B14B;
+      --warn-tint: rgba(232, 177, 75, 0.06);
+      --warn-line: rgba(232, 177, 75, 0.38);
+      --danger: #E9857A;
+      --danger-tint: rgba(233, 133, 122, 0.06);
+      --danger-line: rgba(233, 133, 122, 0.36);
 
-      --carmine: #C4364E;
-      --oxblood: #8F2436;
-      --hextech: #3D7EA6;
-      --viridian: #3E8C6F;
+      --badge-green: #7FC98A;
+      --badge-blue: #6FAEE0;
+      --badge-red: #E9857A;
+      --badge-amber: #E8B14B;
 
-      --carmine-tint: rgba(196, 54, 78, 0.09);
-      --carmine-line: rgba(196, 54, 78, 0.44);
-      --hextech-tint: rgba(61, 126, 166, 0.09);
-      --hextech-line: rgba(61, 126, 166, 0.44);
-      --viridian-tint: rgba(62, 140, 111, 0.09);
-      --viridian-line: rgba(62, 140, 111, 0.44);
+      --stat-h: #E9857A;
+      --stat-m: #6FAEE0;
+      --stat-s: #7FC98A;
+      --stat-carry: #e4e4e7;
 
-      --stat-h: #C4364E;
-      --stat-m: #3D7EA6;
-      --stat-s: #3E8C6F;
-      --stat-carry: #EAE4DC;
-
-      --font-serif: "Newsreader", Georgia, serif;
-      --font-sans: "IBM Plex Sans", "Segoe UI", system-ui, sans-serif;
-      --font-mono: "IBM Plex Mono", "Cascadia Code", Consolas, monospace;
-
-      --radius: 2px;
-      --gut: clamp(20px, 4.5vw, 64px);
+      --gut: clamp(20px, 5vw, 72px);
       --maxw: 1320px;
-      --sec-y: clamp(44px, 5vw, 76px);
-      --nav-h: 64px;
+      --sec-y: clamp(48px, 5.5vw, 88px);
+      --nav-h: 78px;
+
+      --font: "Montserrat", "Segoe UI", system-ui, sans-serif;
+      --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+
+      --ls-display: 3px;
+      --ls-label: 2.4px;
+
+      --stripe: repeating-linear-gradient(115deg, transparent 0 44px, rgba(255, 255, 255, 0.018) 44px 45px);
     }
 
-    *, *::before, *::after { box-sizing: border-box; }
+    *, *::before, *::after {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
 
     html {
       scroll-behavior: smooth;
-      scroll-padding-top: calc(var(--nav-h) + 20px);
+      scroll-padding-top: 96px;
+      -webkit-text-size-adjust: 100%;
+      color-scheme: dark;
       background: var(--bg);
-      color: var(--ink);
+      overflow-x: clip;
     }
 
     body {
-      margin: 0;
-      font-family: var(--font-sans);
-      font-size: 15px;
-      line-height: 1.62;
-      color: var(--ink);
+      touch-action: manipulation;
+      min-height: 100vh;
       background: var(--bg);
+      font-family: var(--font);
+      color: var(--ink);
+      font-size: 16px;
+      line-height: 1.7;
+      display: flex;
+      flex-direction: column;
       -webkit-font-smoothing: antialiased;
-      overflow-x: hidden;
+      overflow-x: clip;
     }
 
-    a { color: var(--hextech); text-decoration: none; }
-    a:hover { color: var(--ink); }
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
+    em {
+      color: #ffffff;
+      font-style: italic;
+    }
+
+    a {
+      color: inherit;
+    }
+
+    ::selection {
+      background: var(--accent);
+      color: #0d0d0d;
+    }
 
     :focus-visible {
-      outline: 2px solid var(--carmine);
-      outline-offset: 2px;
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
     }
 
-    .tabular { font-variant-numeric: tabular-nums; }
+    h1, h2, h3, h4 {
+      font-weight: 700;
+      line-height: 1.18;
+      letter-spacing: var(--ls-display);
+      text-transform: uppercase;
+      text-wrap: balance;
+    }
 
-    /* Navigation */
+    .eyebrow,
+    .section-eyebrow,
+    .kicker {
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: var(--ls-label);
+      text-transform: uppercase;
+      color: var(--accent);
+    }
+
+    /* Navigation (Workshop layout) */
     .site-nav {
-      position: sticky;
-      top: 0;
-      z-index: 50;
+      position: fixed;
+      inset: 0 0 auto 0;
+      z-index: 1000;
       height: var(--nav-h);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 var(--gut);
-      background: var(--bg);
+      gap: 20px;
+      padding-inline: var(--gut);
+      background: rgba(13, 13, 13, 0.96);
+      backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--line);
+      transition: background 0.3s ease, border-color 0.3s ease;
     }
 
     .site-nav.scrolled {
-      background: var(--surface);
-      border-bottom-color: var(--line-strong);
+      background: rgba(13, 13, 13, 0.99);
+      border-bottom-color: var(--line-2);
     }
 
-    .brand {
-      display: inline-flex;
-      align-items: baseline;
-      gap: 10px;
-      font-family: var(--font-serif);
-      font-size: 23px;
-      font-weight: 600;
-      letter-spacing: -0.01em;
-      color: var(--ink);
+    .site-nav .brand {
+      font-size: 1rem;
+      font-weight: 700;
+      letter-spacing: 5px;
+      text-transform: uppercase;
+      color: #ffffff;
+      text-decoration: none;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
 
-    .brand span {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--carmine);
-      letter-spacing: 0.06em;
+    .site-nav .brand span {
+      color: var(--accent);
     }
 
-    #site-nav-links {
+    .site-nav nav {
       display: flex;
       align-items: center;
-      gap: 22px;
+      gap: clamp(12px, 1.8vw, 26px);
+      margin-left: auto;
+      min-width: 0;
+      overflow-x: auto;
+      scrollbar-width: none;
+      -ms-overflow-style: none;
     }
 
-    #site-nav-links a {
-      font-size: 13px;
-      font-weight: 500;
-      color: var(--ink-2);
-      transition: color 0.15s ease;
+    .site-nav nav::-webkit-scrollbar {
+      display: none;
     }
 
-    #site-nav-links a:hover { color: var(--ink); }
-
-    #site-nav-links a.nav-cta {
-      padding: 6px 12px;
-      border: 1px solid var(--carmine-line);
-      border-radius: var(--radius);
-      background: var(--carmine-tint);
-      color: var(--ink);
+    .site-nav nav a {
+      position: relative;
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.73rem;
       font-weight: 600;
+      letter-spacing: 1.2px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      padding: 7px 0;
+      flex-shrink: 0;
+      transition: color 0.2s ease;
     }
 
-    #site-nav-links a.nav-cta:hover {
-      background: var(--oxblood);
-      border-color: var(--carmine);
+    .site-nav nav a::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      bottom: 0;
+      width: 0;
+      height: 1px;
+      background: var(--accent);
+      transition: width 0.25s ease;
+    }
+
+    .site-nav nav a:hover {
+      color: #ffffff;
+    }
+
+    .site-nav nav a:hover::after {
+      width: 100%;
+    }
+
+    .site-nav nav a.pill {
+      border: 1px solid var(--line-2);
+      padding: 9px 17px;
+      color: #ffffff;
+    }
+
+    .site-nav nav a.pill::after {
+      display: none;
+    }
+
+    .site-nav nav a.pill:hover {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0d0d0d;
     }
 
     .nav-toggle {
       display: none;
-      width: 38px;
-      height: 38px;
+      width: 44px;
+      height: 44px;
+      flex-shrink: 0;
       align-items: center;
       justify-content: center;
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--surface);
-      color: var(--ink);
+      border: 1px solid var(--line-2);
+      background: transparent;
+      color: #ffffff;
       cursor: pointer;
+      transition: border-color 0.2s ease, color 0.2s ease;
     }
 
-    .nav-toggle svg { width: 18px; height: 18px; }
-    .nav-toggle .ico-close { display: none; }
-    .nav-toggle[aria-expanded="true"] .ico-open { display: none; }
-    .nav-toggle[aria-expanded="true"] .ico-close { display: block; }
+    .nav-toggle:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+    }
 
-    /* Pure Typographic Titleplate */
+    .nav-toggle svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .nav-toggle .ico-close {
+      display: none;
+    }
+
+    .nav-toggle[aria-expanded="true"] .ico-close {
+      display: block;
+    }
+
+    .nav-toggle[aria-expanded="true"] .ico-open {
+      display: none;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 15px 32px;
+      border: 1px solid var(--line-2);
+      background: transparent;
+      color: #ffffff;
+      font-family: var(--font);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: var(--ls-label);
+      text-transform: uppercase;
+      text-decoration: none;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.22s ease, color 0.22s ease, border-color 0.22s ease;
+    }
+
+    .btn svg {
+      width: 15px;
+      height: 15px;
+      flex-shrink: 0;
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: #0d0d0d;
+    }
+
+    .btn-primary:hover {
+      background: transparent;
+      color: var(--accent);
+    }
+
+    .btn-ghost:hover {
+      background: #ffffff;
+      border-color: #ffffff;
+      color: #0d0d0d;
+    }
+
+    /* Hero */
     .hero {
-      max-width: var(--maxw);
-      margin: 0 auto;
-      padding: clamp(32px, 4.5vw, 56px) var(--gut) clamp(28px, 4vw, 44px);
-    }
-
-    .titleplate {
-      display: grid;
-      grid-template-columns: minmax(0, 1.35fr) minmax(290px, 0.78fr);
-      border: 1px solid var(--line);
-      border-top: 1px solid var(--carmine);
-      border-radius: var(--radius);
-      background: var(--surface);
-    }
-
-    .titleplate-main {
-      padding: clamp(24px, 3.5vw, 40px);
-      border-right: 1px solid var(--line);
-    }
-
-    .titleplate-head {
+      position: relative;
+      min-height: 78dvh;
       display: flex;
-      align-items: baseline;
-      flex-wrap: wrap;
-      gap: 14px;
-      margin: 0 0 12px;
+      align-items: center;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+      overflow: hidden;
+      isolation: isolate;
     }
 
-    .titleplate-head h1 {
-      margin: 0;
-      font-family: var(--font-serif);
-      font-size: clamp(40px, 5.4vw, 68px);
-      font-weight: 600;
-      line-height: 1.02;
-      letter-spacing: -0.02em;
-      color: var(--ink);
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      background-image: var(--stripe);
     }
 
-    .titleplate-ver {
-      font-family: var(--font-mono);
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--carmine);
-      padding: 2px 8px;
-      border: 1px solid var(--carmine-line);
-      border-radius: var(--radius);
-      background: var(--carmine-tint);
-      font-variant-numeric: tabular-nums;
+    .hero-art {
+      position: absolute;
+      inset: 0 0 0 38%;
+      z-index: 0;
+      background-size: cover;
+      background-position: center 12%;
+      clip-path: polygon(17% 0, 100% 0, 100% 100%, 0 100%);
     }
 
-    .hero-pitch {
-      margin: 0 0 22px;
-      max-width: 62ch;
-      font-size: 15.5px;
-      line-height: 1.65;
-      color: var(--ink-2);
+    .hero-art::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(100deg, var(--panel) 0%, rgba(16, 16, 16, 0.72) 32%, rgba(13, 13, 13, 0.18) 72%, rgba(13, 13, 13, 0.56) 100%);
     }
 
-    .hero-pitch em {
-      color: var(--ink);
-      font-style: italic;
-      font-family: var(--font-serif);
-      font-size: 16.5px;
+    .hero-copy {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      max-width: var(--maxw);
+      margin-inline: auto;
+      padding: calc(var(--nav-h) + 52px) var(--gut) 64px;
+    }
+
+    .hero-copy > * {
+      max-width: 640px;
+    }
+
+    .hero-copy .eyebrow {
+      margin-bottom: 22px;
+    }
+
+    .stack-title {
+      position: relative;
+      display: block;
+    }
+
+    .stack-title .ghost {
+      display: block;
+      font-size: clamp(2.4rem, 6.2vw, 5.4rem);
+      font-weight: 700;
+      line-height: 0.9;
+      letter-spacing: var(--ls-display);
+      text-transform: uppercase;
+      color: transparent;
+      -webkit-text-stroke: 2px var(--accent);
+      opacity: 0.88;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    .stack-title .solid {
+      display: block;
+      font-size: clamp(1.85rem, 4.4vw, 3.6rem);
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: var(--ls-display);
+      text-transform: uppercase;
+      color: #ffffff;
+      margin-top: -0.4em;
+      margin-left: 0.28em;
+    }
+
+    .hero-copy p.hero-pitch {
+      color: var(--muted);
+      font-size: 1rem;
+      max-width: 52ch;
+      margin: 26px 0 32px;
     }
 
     .hero-cta {
       display: flex;
       flex-wrap: wrap;
-      gap: 12px;
-      margin-bottom: 18px;
+      gap: 14px;
     }
 
-    .btn {
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 10px 18px;
-      font-family: var(--font-sans);
-      font-size: 13.5px;
-      font-weight: 600;
-      border-radius: var(--radius);
-      border: 1px solid transparent;
-      cursor: pointer;
-      transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-    }
-
-    .btn svg { width: 15px; height: 15px; }
-
-    .btn-primary {
-      background: var(--carmine);
-      border-color: var(--carmine);
-      color: var(--ink);
-    }
-
-    .btn-primary:hover {
-      background: var(--oxblood);
-      border-color: var(--carmine);
-      color: var(--ink);
-    }
-
-    .btn-ghost {
-      background: var(--surface-2);
-      border-color: var(--line);
-      color: var(--ink);
-    }
-
-    .btn-ghost:hover {
-      border-color: var(--hextech);
-      background: var(--hextech-tint);
-      color: var(--ink);
-    }
-
-    .support-row {
+    .logo-row {
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 8px 16px;
-      padding-top: 14px;
-      border-top: 1px solid var(--line-soft);
-      font-size: 12.5px;
-      color: var(--ink-muted);
+      gap: clamp(18px, 3vw, 36px);
+      margin-top: clamp(28px, 3.8vw, 44px);
+      padding-top: 24px;
+      border-top: 1px solid var(--line);
+      max-width: 640px;
     }
 
-    .support-row a {
-      color: var(--ink-2);
-      border-bottom: 1px solid transparent;
+    .logo-row a,
+    .logo-row span {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      color: var(--dim);
+      text-decoration: none;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: var(--ls-label);
+      text-transform: uppercase;
+      transition: color 0.2s ease;
     }
 
-    .support-row a:hover {
-      color: var(--ink);
-      border-bottom-color: var(--hextech);
+    .logo-row a:hover {
+      color: #ffffff;
     }
 
-    .titleplate-ledger {
-      display: flex;
-      flex-direction: column;
-      background: var(--inset);
-    }
-
-    .ledger-row {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      gap: 12px;
-      padding: 12px 18px;
-      border-bottom: 1px solid var(--line);
-      font-size: 13px;
-    }
-
-    .ledger-row:last-child { border-bottom: 0; }
-
-    .ledger-k {
-      color: var(--ink-muted);
-      font-weight: 500;
-      white-space: nowrap;
-    }
-
-    .ledger-v {
-      font-family: var(--font-mono);
-      font-size: 12.5px;
-      font-weight: 500;
-      color: var(--ink);
-      text-align: right;
-      font-variant-numeric: tabular-nums;
-    }
-
-    .ledger-v.accent { color: var(--hextech); }
-    .ledger-v.good { color: var(--viridian); }
-
-    /* Sections */
+    /* Sections & Stat Strip */
     .section {
+      width: 100%;
       max-width: var(--maxw);
-      margin: 0 auto;
+      margin-inline: auto;
       padding: var(--sec-y) var(--gut);
     }
 
@@ -352,127 +451,170 @@
     }
 
     .section-head {
-      margin-bottom: 24px;
-      max-width: 74ch;
+      margin-bottom: clamp(26px, 3.2vw, 40px);
     }
 
     .section-title {
-      margin: 0 0 8px;
-      font-family: var(--font-serif);
-      font-size: clamp(28px, 3.2vw, 38px);
-      font-weight: 600;
-      line-height: 1.15;
-      letter-spacing: -0.015em;
-      color: var(--ink);
+      font-size: clamp(1.6rem, 3.4vw, 2.5rem);
+      margin-top: 12px;
     }
 
     .section-sub {
-      margin: 0;
-      font-size: 14.5px;
-      color: var(--ink-2);
+      color: var(--muted);
+      max-width: 58ch;
+      margin-top: 16px;
+      font-size: 0.96rem;
+    }
+
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: clamp(22px, 3vw, 44px);
+    }
+
+    .stat {
+      border-top: 1px solid var(--line-2);
+      padding-top: 20px;
+    }
+
+    .stat .num {
+      display: block;
+      font-size: clamp(1.9rem, 3.8vw, 3rem);
+      font-weight: 700;
+      letter-spacing: 1px;
+      line-height: 1;
+      color: #ffffff;
+    }
+
+    .stat .label {
+      display: block;
+      margin-top: 12px;
+      font-size: 0.7rem;
+      font-weight: 600;
+      letter-spacing: var(--ls-label);
+      text-transform: uppercase;
+      color: var(--dim);
     }
 
     /* Race Picker Grid */
-    .picker-section { margin-bottom: 24px; }
+    .picker-section {
+      margin-bottom: 20px;
+    }
 
     .race-tablist {
       display: grid;
-      grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 8px;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 10px;
     }
 
     .race-tab {
+      appearance: none;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-top: 2px solid transparent;
+      padding: 14px 16px;
+      text-align: left;
+      color: var(--ink);
+      font-family: var(--font);
+      cursor: pointer;
+      transition: background-color 0.18s ease, border-color 0.18s ease;
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      padding: 11px 12px;
-      text-align: left;
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      color: var(--ink);
-      cursor: pointer;
-      transition: background 0.14s ease, border-color 0.14s ease;
+      justify-content: space-between;
+      gap: 12px;
+      width: 100%;
     }
 
     .race-tab:hover {
-      background: var(--surface-2);
-      border-color: var(--line-strong);
+      background: var(--raise);
+      border-color: var(--line-2);
     }
 
     .race-tab[aria-selected="true"] {
-      background: var(--surface-2);
-      border-color: var(--carmine);
-      box-shadow: inset 0 0 0 1px rgba(196, 54, 78, 0.25);
+      background: var(--raise);
+      border-color: var(--line-2);
+      border-top: 2px solid var(--accent);
     }
 
     .race-tab-top {
       display: flex;
-      align-items: center;
-      gap: 9px;
-      min-width: 0;
+      align-items: flex-start;
+      gap: 11px;
     }
 
     .race-tab-icon {
-      flex: 0 0 22px;
-      width: 22px;
-      height: 22px;
-      color: var(--ink-2);
+      width: 20px;
+      height: 20px;
+      flex-shrink: 0;
+      color: var(--accent);
+      margin-top: 2px;
     }
 
-    .race-tab[aria-selected="true"] .race-tab-icon { color: var(--carmine); }
-    .race-tab-icon svg { width: 100%; height: 100%; display: block; }
-
     .race-tab-titles {
-      display: flex;
-      flex-direction: column;
       min-width: 0;
+      flex: 1;
     }
 
     .race-tab-name {
-      font-family: var(--font-serif);
-      font-size: 17px;
-      font-weight: 600;
-      line-height: 1.15;
+      display: block;
+      font-size: 0.84rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: var(--ls-label);
       color: var(--ink);
+      line-height: 1.2;
+    }
+
+    .race-tab[aria-selected="true"] .race-tab-name {
+      color: var(--accent);
     }
 
     .race-tab-kit {
-      font-size: 11.5px;
-      color: var(--ink-muted);
+      display: block;
+      font-size: 0.74rem;
+      color: var(--dim);
+      line-height: 1.35;
+      margin-top: 4px;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
 
-    .race-tab[aria-selected="true"] .race-tab-kit { color: var(--ink-2); }
-
-    .tab-triad {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding-top: 6px;
-      border-top: 1px solid var(--line-soft);
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 600;
-      font-variant-numeric: tabular-nums;
+    .tab-sparkbars {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
     }
 
-    .tab-triad .t-h { color: var(--stat-h); }
-    .tab-triad .t-m { color: var(--stat-m); }
-    .tab-triad .t-s { color: var(--stat-s); }
-    .tab-triad .t-sep { color: var(--ink-muted); font-weight: 400; }
+    .tab-spark-track {
+      height: 3px;
+      background: var(--track);
+      overflow: hidden;
+    }
+
+    .tab-spark-fill-h { height: 100%; background: var(--stat-h); }
+    .tab-spark-fill-m { height: 100%; background: var(--stat-m); }
+    .tab-spark-fill-s { height: 100%; background: var(--stat-s); }
 
     /* Detail Panel */
     .detail-panel {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-top: 2px solid var(--accent);
+      padding: clamp(20px, 2.6vw, 32px);
       display: grid;
-      grid-template-columns: minmax(0, 1.24fr) minmax(320px, 0.86fr);
-      gap: 20px;
+      grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr);
+      gap: 24px 30px;
       align-items: start;
     }
 
-    .detail-left-col,
+    .detail-left-col {
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      min-width: 0;
+    }
+
     .detail-right-col {
       display: flex;
       flex-direction: column;
@@ -480,207 +622,225 @@
       min-width: 0;
     }
 
-    .race-banner-card,
-    .info-card,
-    .overcoming-card {
-      background: var(--surface);
+    .race-banner-card {
+      background: var(--raise);
       border: 1px solid var(--line);
-      border-radius: var(--radius);
-      padding: 18px 20px;
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
     }
 
     .race-header-top {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 10px;
-      margin-bottom: 6px;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--line);
     }
 
     .race-name-lockup {
-      display: flex;
+      display: inline-flex;
       align-items: center;
-      gap: 11px;
+      gap: 12px;
     }
 
     .race-header-svg {
-      width: 28px;
-      height: 28px;
-      color: var(--carmine);
-      flex: 0 0 28px;
+      width: 24px;
+      height: 24px;
+      color: var(--accent);
+      flex-shrink: 0;
     }
 
-    .race-header-svg svg { width: 100%; height: 100%; display: block; }
-
     .detail-race-name {
-      margin: 0;
-      font-family: var(--font-serif);
-      font-size: 32px;
-      font-weight: 600;
-      line-height: 1.05;
+      font-size: clamp(1.3rem, 2.4vw, 1.75rem);
+      font-weight: 700;
+      letter-spacing: var(--ls-display);
+      text-transform: uppercase;
       color: var(--ink);
     }
 
     .detail-kit-badge {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--hextech);
-      padding: 3px 9px;
-      border: 1px solid var(--hextech-line);
-      border-radius: var(--radius);
-      background: var(--hextech-tint);
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: var(--ls-label);
+      text-transform: uppercase;
+      color: var(--accent);
+      border: 1px solid rgba(111, 212, 232, 0.38);
+      padding: 6px 13px;
+      background: rgba(111, 212, 232, 0.06);
     }
 
     .detail-epigraph {
-      margin: 0 0 14px;
-      font-family: var(--font-serif);
+      font-size: 0.92rem;
       font-style: italic;
-      font-size: 16px;
-      color: var(--ink-2);
+      color: var(--muted);
     }
 
-    .innate-list {
-      margin: 0;
-      padding: 10px 0 0;
-      list-style: none;
-      border-top: 1px solid var(--line-soft);
+    .innate-pills {
       display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .innate-item {
-      display: flex;
-      align-items: baseline;
+      flex-wrap: wrap;
       gap: 8px;
-      font-size: 13.5px;
-      color: var(--ink-2);
     }
 
-    .innate-item::before {
-      content: "";
-      flex: 0 0 5px;
-      width: 5px;
-      height: 5px;
-      background: var(--ink-muted);
-      transform: translateY(-2px);
+    .innate-pill {
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: 1.4px;
+      text-transform: uppercase;
+      color: var(--ink);
+      background: var(--panel);
+      border: 1px solid var(--line-2);
+      padding: 5px 11px;
     }
 
-    .innate-item.is-accent { color: var(--ink); font-weight: 500; }
-    .innate-item.is-accent::before { background: var(--hextech); }
-
-    /* Callouts: 1px full-perimeter borders + pigmented surface tints */
-    .callout-ability,
-    .callout-touch,
-    .callout-drawback {
-      padding: 16px 18px;
-      border-radius: var(--radius);
-      font-size: 14.5px;
-      line-height: 1.62;
-      color: var(--ink-2);
+    .innate-pill.is-accent {
+      color: var(--accent);
+      border-color: rgba(111, 212, 232, 0.42);
+      background: rgba(111, 212, 232, 0.06);
     }
 
-    .callout-ability strong,
-    .callout-touch strong,
-    .callout-drawback strong { color: var(--ink); font-weight: 600; }
-
+    /* Workshop Callouts */
     .callout-ability {
-      background: var(--hextech-tint);
-      border: 1px solid var(--hextech-line);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--accent);
+      background: var(--raise);
+      padding: 18px 22px;
+      font-size: 0.94rem;
+      color: var(--muted);
+      line-height: 1.7;
+    }
+
+    .callout-ability strong {
+      color: #ffffff;
+      font-weight: 600;
     }
 
     .callout-touch {
-      background: var(--viridian-tint);
-      border: 1px solid var(--viridian-line);
+      border: 1px solid var(--warn-line);
+      border-left: 3px solid var(--warn);
+      background: var(--warn-tint);
+      padding: 15px 20px;
+      font-size: 0.89rem;
+      color: var(--muted);
+      line-height: 1.62;
     }
 
     .callout-touch strong {
-      display: inline-block;
-      margin-right: 8px;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--viridian);
+      color: var(--warn);
       text-transform: uppercase;
-      letter-spacing: 0.05em;
+      letter-spacing: var(--ls-label);
+      font-size: 0.72rem;
+      font-weight: 700;
+      margin-right: 8px;
     }
 
     .callout-drawback {
-      background: var(--carmine-tint);
-      border: 1px solid var(--carmine-line);
+      border: 1px solid var(--danger-line);
+      border-left: 3px solid var(--danger);
+      background: var(--danger-tint);
+      padding: 18px 22px;
+      font-size: 0.93rem;
+      color: var(--muted);
+      line-height: 1.66;
     }
 
     .callout-drawback-label {
       display: block;
-      margin-bottom: 4px;
-      font-family: var(--font-mono);
-      font-size: 11.5px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
+      font-size: 0.7rem;
+      font-weight: 700;
+      letter-spacing: var(--ls-label);
       text-transform: uppercase;
-      color: var(--carmine);
+      color: var(--danger);
+      margin-bottom: 6px;
     }
 
-    /* Card headings & segmented toggles */
+    .callout-drawback strong {
+      color: #ffffff;
+      font-weight: 600;
+    }
+
+    /* Cards & Segmented Controls */
+    .info-card {
+      background: var(--raise);
+      border: 1px solid var(--line);
+      padding: 16px 18px;
+    }
+
+    .overcoming-card {
+      background: var(--raise);
+      border: 1px solid var(--line);
+      border-left: 3px solid var(--line-2);
+      padding: 18px 22px;
+    }
+
     .card-heading {
+      font-size: 0.74rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: var(--ls-label);
+      color: var(--ink);
+      margin: 0 0 14px;
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 8px 12px;
-      margin: 0 0 14px;
-      padding-bottom: 10px;
-      border-bottom: 1px solid var(--line-soft);
-      font-size: 13.5px;
-      font-weight: 600;
-      color: var(--ink);
+      flex-wrap: wrap;
+      gap: 10px;
     }
 
     .card-heading-note {
       font-family: var(--font-mono);
-      font-size: 12px;
+      font-size: 0.7rem;
       font-weight: 500;
-      color: var(--ink-muted);
-      font-variant-numeric: tabular-nums;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--dim);
     }
 
     .seg-toggle {
       display: inline-flex;
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--inset);
-      overflow: hidden;
+      flex-wrap: wrap;
+      background: var(--track);
+      border: 1px solid var(--line-2);
+      padding: 2px;
+      gap: 2px;
     }
 
     .seg-btn {
-      padding: 5px 10px;
-      font-family: var(--font-sans);
-      font-size: 12px;
-      font-weight: 500;
-      color: var(--ink-2);
+      appearance: none;
       background: transparent;
-      border: 0;
-      border-right: 1px solid var(--line);
+      border: 1px solid transparent;
+      color: var(--muted);
+      font-family: var(--font);
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 1.6px;
+      text-transform: uppercase;
+      padding: 6px 11px;
       cursor: pointer;
-      transition: background 0.14s ease, color 0.14s ease;
+      transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
     }
 
-    .seg-btn:last-child { border-right: 0; }
-    .seg-btn:hover { color: var(--ink); background: var(--surface-2); }
+    .seg-btn:hover {
+      color: #ffffff;
+    }
 
     .seg-btn[aria-pressed="true"] {
-      background: var(--hextech);
-      color: var(--ink);
-      font-weight: 600;
+      background: var(--accent);
+      color: #0d0d0d;
+      border-color: var(--accent);
     }
 
     .seg-btn.is-vamp[aria-pressed="true"] {
-      background: var(--carmine);
-      color: var(--ink);
+      background: var(--danger);
+      color: #0d0d0d;
+      border-color: var(--danger);
     }
 
-    /* Exits */
     .exit-list {
       display: flex;
       flex-direction: column;
@@ -688,487 +848,718 @@
     }
 
     .exit-item {
-      padding-bottom: 12px;
-      border-bottom: 1px solid var(--line-soft);
-    }
-
-    .exit-item:last-child {
-      padding-bottom: 0;
-      border-bottom: 0;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 13px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
     }
 
     .exit-item-title {
-      font-size: 13.5px;
+      font-size: 0.86rem;
       font-weight: 600;
       color: var(--ink);
-      margin-bottom: 6px;
     }
 
     .exit-row {
-      display: grid;
-      grid-template-columns: 92px minmax(0, 1fr);
-      gap: 8px;
+      display: flex;
       align-items: baseline;
-      margin-top: 5px;
-      font-size: 13px;
-      color: var(--ink-2);
+      gap: 10px;
+      font-size: 0.85rem;
+      color: var(--muted);
+      line-height: 1.55;
     }
 
     .exit-badge {
-      display: inline-block;
-      padding: 1px 6px;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      font-weight: 600;
-      text-align: center;
-      border-radius: var(--radius);
-      border: 1px solid var(--line);
-      background: var(--inset);
-      color: var(--ink-2);
+      flex-shrink: 0;
+      font-size: 0.62rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1.6px;
+      padding: 3px 8px;
+      border: 1px solid;
     }
 
     .badge-bypass {
-      border-color: var(--hextech-line);
-      background: var(--hextech-tint);
-      color: var(--ink);
+      color: var(--badge-amber);
+      border-color: rgba(232, 177, 75, 0.4);
     }
 
-    .badge-standalone,
-    .badge-shared {
-      border-color: var(--viridian-line);
-      background: var(--viridian-tint);
-      color: var(--ink);
+    .badge-standalone {
+      color: var(--accent);
+      border-color: rgba(111, 212, 232, 0.4);
     }
 
     .badge-poe {
-      border-color: var(--carmine-line);
-      background: var(--carmine-tint);
-      color: var(--ink);
+      color: var(--badge-blue);
+      border-color: rgba(111, 174, 224, 0.4);
     }
 
     .badge-simonrim {
-      border-color: var(--line-strong);
-      background: var(--surface-2);
-      color: var(--ink);
+      color: var(--badge-green);
+      border-color: rgba(127, 201, 138, 0.4);
     }
 
-    /* Right Column: Telemetry Ledger (Zero Static Horizontal Bars) */
+    .badge-shared {
+      color: var(--muted);
+      border-color: var(--line-2);
+    }
+
     .variant-bar {
+      background: var(--raise);
+      border: 1px solid var(--line);
+      padding: 11px 16px;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 10px 14px;
-      background: var(--surface);
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
+      flex-wrap: wrap;
     }
 
     .variant-label {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--ink-2);
-    }
-
-    .triad-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--inset);
-    }
-
-    .triad-cell {
-      padding: 12px 12px 10px;
-      border-right: 1px solid var(--line);
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-    }
-
-    .triad-cell:last-child { border-right: 0; }
-
-    .triad-label {
-      font-size: 11.5px;
-      font-weight: 600;
-      color: var(--ink-muted);
-    }
-
-    .triad-val {
-      font-family: var(--font-mono);
-      font-size: 28px;
+      font-size: 0.72rem;
       font-weight: 700;
-      line-height: 1.1;
+      letter-spacing: var(--ls-label);
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    /* Telemetry Bars */
+    .stat-bars-group {
+      display: grid;
+      gap: 10px;
+    }
+
+    .stat-row,
+    .carry-row,
+    .regen-row {
+      display: grid;
+      grid-template-columns: 98px 46px 1fr;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .stat-label {
+      font-weight: 600;
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 1.6px;
+      color: var(--muted);
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+
+    .stat-pip {
+      width: 6px;
+      height: 6px;
+      flex-shrink: 0;
+    }
+
+    .pip-h { background: var(--stat-h); }
+    .pip-m { background: var(--stat-m); }
+    .pip-s { background: var(--stat-s); }
+    .pip-c { background: var(--stat-carry); }
+
+    .stat-value {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      font-size: 0.86rem;
+      color: var(--ink);
+      text-align: right;
+    }
+
+    .stat-track {
+      height: 9px;
+      background: var(--track);
+      border: 1px solid var(--line);
+      position: relative;
+      overflow: hidden;
+    }
+
+    .stat-track-scaled::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: linear-gradient(
+        to right,
+        transparent calc(25% - 1px),
+        rgba(255, 255, 255, 0.08) 25%,
+        transparent calc(25% + 1px),
+        transparent calc(50% - 1px),
+        rgba(255, 255, 255, 0.14) 50%,
+        transparent calc(50% + 1px),
+        transparent calc(75% - 1px),
+        rgba(255, 255, 255, 0.08) 75%,
+        transparent calc(75% + 1px)
+      );
+      pointer-events: none;
+    }
+
+    .stat-fill {
+      height: 100%;
+      transition: width 0.24s ease;
+    }
+
+    .stat-fill-health { background: var(--stat-h); }
+    .stat-fill-magicka { background: var(--stat-m); }
+    .stat-fill-stamina { background: var(--stat-s); }
+    .carry-fill { height: 100%; background: var(--stat-carry); transition: width 0.24s ease; }
+
+    .scale-ticks {
+      display: grid;
+      grid-template-columns: 98px 46px 1fr;
+      gap: 10px;
+      margin-top: 6px;
+    }
+
+    .scale-ticks-labels {
+      grid-column: 3;
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      color: var(--dim);
       font-variant-numeric: tabular-nums;
     }
 
-    .triad-val.is-compact { font-size: 20px; }
+    .vessel-note {
+      margin-top: 10px;
+      padding: 8px 12px;
+      background: rgba(111, 212, 232, 0.06);
+      border: 1px solid rgba(111, 212, 232, 0.32);
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
 
-    .val-h { color: var(--stat-h); }
-    .val-m { color: var(--stat-m); }
-    .val-s { color: var(--stat-s); }
-    .val-c { color: var(--stat-carry); }
-
-    .vessel-note,
     .vampire-delta-note {
       margin-top: 10px;
-      padding: 8px 10px;
-      border: 1px solid var(--hextech-line);
-      border-radius: var(--radius);
-      background: var(--hextech-tint);
-      font-size: 12.5px;
-      color: var(--ink-2);
+      font-size: 0.76rem;
+      color: var(--dim);
     }
 
-    .vampire-delta-note {
-      border-color: var(--carmine-line);
-      background: var(--carmine-tint);
+    .levelup-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      margin-bottom: 10px;
     }
 
-    .carry-ledger {
-      display: flex;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 12px;
-      padding: 10px 14px;
+    .levelup-pill {
+      background: var(--panel);
       border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--inset);
+      padding: 8px 11px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
     }
 
-    .carry-ledger-val {
-      font-family: var(--font-mono);
-      font-size: 28px;
+    .levelup-attr {
+      font-size: 0.68rem;
+      color: var(--muted);
       font-weight: 700;
-      line-height: 1;
+      text-transform: uppercase;
+      letter-spacing: 1.4px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .levelup-val {
+      font-family: var(--font-mono);
+      font-size: 0.88rem;
+      font-weight: 700;
       color: var(--ink);
       font-variant-numeric: tabular-nums;
     }
 
-    .carry-ledger-meta {
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--ink-2);
-      font-variant-numeric: tabular-nums;
+    .levelup-split-bar {
+      height: 6px;
+      overflow: hidden;
+      display: flex;
+      gap: 2px;
+      background: var(--track);
     }
+
+    .split-seg-h { background: var(--stat-h); height: 100%; transition: width 0.24s ease; }
+    .split-seg-m { background: var(--stat-m); height: 100%; transition: width 0.24s ease; }
+    .split-seg-s { background: var(--stat-s); height: 100%; transition: width 0.24s ease; }
+
+    .regen-bars-group {
+      display: grid;
+      gap: 8px;
+    }
+
+    .regen-track {
+      height: 7px;
+      background: var(--track);
+      border: 1px solid var(--line);
+      overflow: hidden;
+    }
+
+    .regen-fill {
+      height: 100%;
+      transition: width 0.24s ease;
+    }
+
+    #detail-regen-bars .regen-row:nth-child(1) .regen-fill { background: var(--stat-h); }
+    #detail-regen-bars .regen-row:nth-child(2) .regen-fill { background: var(--stat-m); }
+    #detail-regen-bars .regen-row:nth-child(3) .regen-fill { background: var(--stat-s); }
 
     .physical-grid {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--inset);
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
     }
 
     .physical-cell {
-      padding: 10px 12px;
-      border-right: 1px solid var(--line);
+      background: var(--panel);
+      border: 1px solid var(--line);
+      padding: 9px 11px;
       display: flex;
       flex-direction: column;
       gap: 3px;
     }
 
-    .physical-cell:last-child { border-right: 0; }
-
     .physical-k {
-      font-size: 11.5px;
-      color: var(--ink-muted);
+      font-size: 0.64rem;
+      font-weight: 700;
+      letter-spacing: 1.6px;
+      text-transform: uppercase;
+      color: var(--dim);
     }
 
     .physical-v {
       font-family: var(--font-mono);
-      font-size: 15px;
-      font-weight: 600;
+      font-size: 0.84rem;
+      font-weight: 700;
       color: var(--ink);
       font-variant-numeric: tabular-nums;
     }
 
     .skills-columns {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 16px;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
     }
 
     .skill-group-label {
-      margin: 0 0 8px;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      font-weight: 600;
-      color: var(--ink-2);
+      font-size: 0.7rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: var(--ls-label);
+      color: var(--accent);
+      margin: 0 0 10px;
     }
 
     .tag-list {
-      margin: 0;
-      padding: 0;
       list-style: none;
       display: flex;
-      flex-direction: column;
-      gap: 4px;
+      flex-wrap: wrap;
+      gap: 6px;
     }
 
     .skill-tag {
-      padding: 5px 9px;
-      font-size: 13px;
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--inset);
+      display: inline-flex;
+      align-items: center;
+      padding: 5px 10px;
+      font-size: 0.75rem;
+      font-weight: 600;
     }
 
     .skill-tag-major {
+      background: rgba(111, 212, 232, 0.07);
+      border: 1px solid rgba(111, 212, 232, 0.38);
       color: var(--ink);
-      font-weight: 500;
-      border-color: var(--hextech-line);
     }
 
-    .skill-tag-minor { color: var(--ink-2); }
+    .skill-tag-minor {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      color: var(--muted);
+    }
 
-    /* Comparison Matrix */
+    /* Comparison Matrix Table */
     .section-toolbar {
       display: flex;
-      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
-      margin-bottom: 14px;
+      flex-wrap: wrap;
+      gap: 12px 16px;
+      margin-bottom: 16px;
     }
 
     .section-hint {
-      font-size: 13px;
-      color: var(--ink-muted);
+      font-size: 0.84rem;
+      color: var(--dim);
     }
 
     .table-wrapper {
-      overflow-x: auto;
+      background: var(--panel);
       border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--surface);
+      overflow-x: auto;
     }
 
     .compare-table {
       width: 100%;
       border-collapse: collapse;
-      font-size: 13.5px;
+      text-align: left;
+      font-size: 0.86rem;
+      min-width: 780px;
     }
 
     .compare-table th,
     .compare-table td {
-      padding: 10px 12px;
+      padding: 12px 14px;
       border-bottom: 1px solid var(--line);
-      border-right: 1px solid var(--line-soft);
-      text-align: left;
-      white-space: nowrap;
+      vertical-align: middle;
     }
 
-    .compare-table th:last-child,
-    .compare-table td:last-child { border-right: 0; }
-    .compare-table tbody tr:last-child td { border-bottom: 0; }
-
     .compare-table thead th {
-      background: var(--surface-2);
+      background: var(--raise);
+      font-size: 0.68rem;
+      font-weight: 700;
+      letter-spacing: var(--ls-label);
+      text-transform: uppercase;
+      color: var(--muted);
+      border-bottom: 1px solid var(--line-2);
+      white-space: nowrap;
       padding: 0;
     }
 
     .sort-btn {
+      appearance: none;
+      background: transparent;
+      border: none;
+      color: inherit;
+      font: inherit;
+      letter-spacing: inherit;
+      text-transform: inherit;
+      cursor: pointer;
       width: 100%;
-      display: flex;
+      padding: 14px;
+      display: inline-flex;
       align-items: center;
       justify-content: space-between;
-      gap: 6px;
-      padding: 10px 12px;
-      background: transparent;
-      border: 0;
-      color: var(--ink-2);
-      font-family: var(--font-sans);
-      font-size: 12.5px;
-      font-weight: 600;
-      cursor: pointer;
+      gap: 8px;
+      text-align: left;
     }
 
-    .sort-btn:hover { color: var(--ink); }
-    .sort-indicator { font-size: 10px; color: var(--carmine); }
+    .sort-btn:hover,
+    .compare-table thead th[aria-sort="ascending"] .sort-btn,
+    .compare-table thead th[aria-sort="descending"] .sort-btn {
+      background: var(--panel);
+      color: var(--ink);
+    }
 
-    .compare-table tbody tr:hover td { background: var(--surface-2); }
+    .sort-indicator {
+      display: inline-block;
+      font-size: 0.66rem;
+      color: var(--accent);
+      min-width: 12px;
+      text-align: center;
+    }
 
-    .compare-table tbody tr.is-active-race td {
-      background: rgba(196, 54, 78, 0.12);
+    .compare-table tbody tr {
+      transition: background-color 0.14s ease;
+    }
+
+    .compare-table tbody tr:nth-child(odd) {
+      background: rgba(255, 255, 255, 0.014);
+    }
+
+    .compare-table tbody tr:hover {
+      background: var(--raise);
+    }
+
+    .compare-table tbody tr.is-active-race {
+      background: rgba(111, 212, 232, 0.07);
+    }
+
+    .compare-table tbody tr.is-active-race td:first-child {
+      border-left: 3px solid var(--accent);
+    }
+
+    .compare-table tbody tr:last-child td {
+      border-bottom: none;
     }
 
     .race-link-btn {
+      appearance: none;
+      background: none;
+      border: none;
+      padding: 2px 0;
+      font-family: var(--font);
+      font-size: 0.8rem;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 1.8px;
+      color: var(--ink);
+      cursor: pointer;
+      text-align: left;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 0;
-      background: transparent;
-      border: 0;
-      color: var(--ink);
-      font-family: var(--font-serif);
-      font-size: 16px;
-      font-weight: 600;
-      cursor: pointer;
+      gap: 9px;
     }
 
-    .race-link-btn:hover { color: var(--carmine); }
+    .race-link-btn:hover {
+      color: var(--accent);
+    }
 
     .race-mini-svg {
-      width: 17px;
-      height: 17px;
-      color: var(--ink-muted);
-      flex: 0 0 17px;
+      width: 16px;
+      height: 16px;
+      color: var(--accent);
+      flex-shrink: 0;
     }
-
-    .is-active-race .race-mini-svg { color: var(--carmine); }
-    .race-mini-svg svg { width: 100%; height: 100%; display: block; }
 
     .matrix-stat-cell {
       font-family: var(--font-mono);
-      font-size: 13.5px;
-      font-weight: 600;
-      text-align: right;
       font-variant-numeric: tabular-nums;
+      min-width: 70px;
     }
 
-    .matrix-stat-cell.is-max {
-      background: rgba(234, 228, 220, 0.05);
-      text-decoration: underline;
-      text-decoration-color: var(--line-strong);
-      text-underline-offset: 3px;
+    .matrix-val {
+      display: block;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.15;
+      margin-bottom: 5px;
+      white-space: nowrap;
     }
 
     .matrix-val-note {
+      font-size: 0.7rem;
+      font-weight: 600;
+      color: var(--accent);
       margin-left: 4px;
-      font-size: 11px;
-      font-weight: 500;
-      color: var(--ink-2);
+    }
+
+    .matrix-mini-track {
+      height: 3px;
+      background: var(--track);
+      overflow: hidden;
+      width: 54px;
+    }
+
+    .matrix-mini-fill {
+      height: 100%;
     }
 
     .total-badge {
       display: inline-block;
-      padding: 1px 7px;
-      border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--inset);
       font-family: var(--font-mono);
-      font-size: 12.5px;
-      font-weight: 600;
-      color: var(--ink);
       font-variant-numeric: tabular-nums;
+      font-weight: 700;
+      color: var(--ink);
+      background: var(--raise);
+      border: 1px solid var(--line-2);
+      padding: 2px 9px;
     }
 
-    .mono-cell,
+    .mono-cell {
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      white-space: nowrap;
+    }
+
     .mono-muted {
       font-family: var(--font-mono);
-      font-size: 12.5px;
       font-variant-numeric: tabular-nums;
+      color: var(--muted);
+      white-space: nowrap;
     }
 
-    .mono-cell { color: var(--ink); font-weight: 500; }
-    .mono-muted { color: var(--ink-2); }
-
-    /* Documentation Cards */
+    /* Systems & Documentation Cards (Workshop doc-card + doc-list) */
     .systems-grid {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 18px;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 20px;
     }
 
     .system-card {
-      padding: 20px 22px;
-      background: var(--surface);
+      background: var(--panel);
       border: 1px solid var(--line);
-      border-radius: var(--radius);
+      border-left: 3px solid var(--accent);
+      padding: clamp(22px, 2.6vw, 30px);
+    }
+
+    .system-card.is-secondary {
+      border-left-color: var(--line-2);
     }
 
     .system-card h3 {
-      margin: 0 0 10px;
-      font-family: var(--font-serif);
-      font-size: 22px;
-      font-weight: 600;
+      font-size: 0.96rem;
+      letter-spacing: var(--ls-label);
       color: var(--ink);
+      margin-bottom: 14px;
     }
 
     .system-card p {
-      margin: 0 0 10px;
-      font-size: 14px;
-      color: var(--ink-2);
+      margin-bottom: 14px;
+      font-size: 0.92rem;
+      color: var(--muted);
+      line-height: 1.68;
+    }
+
+    .system-card p:last-child {
+      margin-bottom: 0;
     }
 
     .doc-list {
-      margin: 0;
-      padding-left: 18px;
+      list-style: none;
       display: flex;
       flex-direction: column;
-      gap: 8px;
-      font-size: 14px;
-      color: var(--ink-2);
+      gap: 11px;
     }
 
-    .doc-list strong { color: var(--ink); font-weight: 600; }
+    .doc-list li {
+      position: relative;
+      padding-left: 22px;
+      font-size: 0.9rem;
+      color: var(--muted);
+      line-height: 1.62;
+    }
+
+    .doc-list li::before {
+      content: "";
+      position: absolute;
+      left: 2px;
+      top: 0.72em;
+      width: 9px;
+      height: 2px;
+      background: var(--accent);
+    }
+
+    .system-card.is-secondary .doc-list li::before {
+      background: var(--line-2);
+    }
+
+    .doc-list strong {
+      color: #ffffff;
+      font-weight: 600;
+    }
 
     .code-chip {
       font-family: var(--font-mono);
-      font-size: 12px;
-      padding: 1px 5px;
+      font-size: 0.8rem;
+      color: var(--accent);
+      background: var(--track);
       border: 1px solid var(--line);
-      border-radius: var(--radius);
-      background: var(--inset);
-      color: var(--ink);
+      padding: 1px 6px;
     }
 
-    /* Closing CTA & Footer */
+    /* Closing CTA Strip & Footer (Workshop cta-strip & site-footer) */
     .cta-strip {
-      max-width: var(--maxw);
-      margin: 0 auto;
-      padding: clamp(32px, 4vw, 52px) var(--gut);
-      border-top: 1px solid var(--line);
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      justify-content: space-between;
-      gap: 18px;
+      position: relative;
+      width: calc(100% - 2 * var(--gut));
+      max-width: calc(var(--maxw) - 2 * var(--gut));
+      margin: 0 auto var(--sec-y);
+      padding: clamp(40px, 5vw, 68px) var(--gut);
+      border: 1px solid var(--line);
+      background: var(--panel);
+      overflow: hidden;
+      text-align: center;
+    }
+
+    .cta-strip::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: var(--stripe);
+    }
+
+    .cta-strip > * {
+      position: relative;
     }
 
     .cta-strip h2 {
-      margin: 0 0 4px;
-      font-family: var(--font-serif);
-      font-size: 26px;
-      font-weight: 600;
-      color: var(--ink);
+      font-size: clamp(1.5rem, 3.4vw, 2.4rem);
+      margin-bottom: 18px;
     }
 
     .cta-strip p {
-      margin: 0;
-      font-size: 14px;
-      color: var(--ink-2);
+      color: var(--muted);
+      max-width: 56ch;
+      margin: 0 auto 30px;
+      font-size: 0.96rem;
     }
 
-    .cta-strip .hero-cta { margin-bottom: 0; }
+    .cta-strip .hero-cta {
+      justify-content: center;
+    }
 
     .site-footer {
+      margin-top: auto;
       border-top: 1px solid var(--line);
-      padding: 20px var(--gut);
+      padding: 38px var(--gut);
       text-align: center;
-      font-size: 12.5px;
-      color: var(--ink-muted);
-      background: var(--inset);
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: var(--ls-label);
+      text-transform: uppercase;
+      color: var(--dim);
     }
 
-    .site-footer a { color: var(--ink-2); }
-    .site-footer a:hover { color: var(--ink); }
-
-    /* Responsive */
-    @media (max-width: 1080px) {
-      .titleplate { grid-template-columns: 1fr; }
-      .titleplate-main { border-right: 0; border-bottom: 1px solid var(--line); }
-      .race-tablist { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .detail-panel { grid-template-columns: 1fr; }
-      .systems-grid { grid-template-columns: 1fr; }
+    .site-footer a {
+      color: var(--muted);
+      text-decoration: none;
+      transition: color 0.2s ease;
     }
 
-    @media (max-width: 780px) {
-      .nav-toggle { display: inline-flex; }
-      #site-nav-links {
-        display: none;
+    .site-footer a:hover {
+      color: var(--accent);
+    }
+
+    /* Scroll Reveal */
+    .js [data-reveal] {
+      opacity: 0;
+      transform: translateY(22px);
+      transition: opacity 0.75s cubic-bezier(0.2, 0.7, 0.3, 1), transform 0.75s cubic-bezier(0.2, 0.7, 0.3, 1);
+      transition-delay: var(--d, 0ms);
+    }
+
+    .js [data-reveal].in {
+      opacity: 1;
+      transform: none;
+    }
+
+    /* Responsive Breakpoints */
+    @media (max-width: 1100px) {
+      .site-nav .brand { font-size: 0.88rem; letter-spacing: 3px; }
+      .site-nav nav { gap: 12px; }
+      .site-nav nav a { font-size: 0.7rem; letter-spacing: 0.9px; }
+      .site-nav nav a.pill { padding: 8px 13px; }
+    }
+
+    @media (max-width: 1024px) {
+      .stats {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .detail-panel {
+        grid-template-columns: 1fr;
+      }
+
+      .systems-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .race-tablist {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    @media (max-width: 860px) {
+      .nav-toggle {
+        display: flex;
+      }
+
+      .site-nav nav {
         position: fixed;
         top: var(--nav-h);
         left: 0;
@@ -1176,21 +1567,136 @@
         flex-direction: column;
         align-items: stretch;
         gap: 0;
-        background: var(--surface);
+        margin: 0;
+        padding: 4px var(--gut) 22px;
+        background: rgba(13, 13, 13, 0.98);
+        backdrop-filter: blur(14px);
         border-bottom: 1px solid var(--line);
-        padding: 10px var(--gut) 18px;
+        max-height: calc(100dvh - var(--nav-h));
+        overflow-x: hidden;
+        overflow-y: auto;
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+        transform: translateY(-6px);
+        transition: opacity 0.22s ease, transform 0.22s ease, visibility 0.22s;
       }
-      #site-nav-links.open { display: flex; }
-      #site-nav-links a {
-        padding: 10px 0;
-        border-bottom: 1px solid var(--line-soft);
+
+      .site-nav nav.open {
+        opacity: 1;
+        visibility: visible;
+        pointer-events: auto;
+        transform: none;
       }
-      #site-nav-links a.nav-cta {
-        margin-top: 10px;
+
+      .site-nav nav a {
+        padding: 15px 2px;
+        font-size: 0.82rem;
+        letter-spacing: 1.6px;
+        border-bottom: 1px solid var(--line);
+      }
+
+      .site-nav nav a::after {
+        display: none;
+      }
+
+      .site-nav nav a.pill {
+        margin-top: 16px;
+        padding: 14px 20px;
         text-align: center;
+        border: 1px solid var(--accent);
       }
-      .exit-row { grid-template-columns: 1fr; gap: 3px; }
-      .skills-columns { grid-template-columns: 1fr; }
+
+      .hero {
+        min-height: auto;
+      }
+
+      .hero-art {
+        inset: 0;
+        clip-path: none;
+        opacity: 0.42;
+      }
+
+      .hero-art::after {
+        background: linear-gradient(to top, var(--panel) 4%, rgba(13, 13, 13, 0.74) 60%, rgba(13, 13, 13, 0.84) 100%);
+      }
+
+      .hero-copy {
+        padding-block: calc(var(--nav-h) + 48px) 56px;
+      }
+
+      .hero-copy > * {
+        max-width: 100%;
+      }
+
+      .stack-title .ghost {
+        white-space: normal;
+      }
+    }
+
+    @media (max-width: 640px) {
+      .levelup-grid,
+      .skills-columns,
+      .physical-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .stat-row,
+      .carry-row,
+      .regen-row,
+      .scale-ticks {
+        grid-template-columns: 84px 40px 1fr;
+      }
+    }
+
+    @media (max-width: 520px) {
+      .stats {
+        grid-template-columns: repeat(2, 1fr);
+        gap: 20px;
+      }
+
+      .stat .num {
+        font-size: 1.6rem;
+      }
+
+      .race-tablist {
+        grid-template-columns: 1fr;
+      }
+
+      .btn {
+        width: 100%;
+      }
+
+      .hero-cta {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .site-nav {
+        gap: 14px;
+      }
+
+      .site-nav .brand {
+        font-size: 0.84rem;
+        letter-spacing: 3px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      html {
+        scroll-behavior: auto;
+      }
+
+      *, *::before, *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+      }
+
+      .js [data-reveal] {
+        opacity: 1;
+        transform: none;
+      }
     }
   </style>
 </head>
@@ -1204,7 +1710,7 @@
       <a href="#settings">FLICK &amp; INI</a>
       <a href="#requirements">Compatibility</a>
       <a href="https://github.com/Akryllic/Provenance" target="_blank" rel="noopener">GitHub</a>
-      <a href="https://discord.com/invite/GgkPMBMTrS" target="_blank" rel="noopener" class="nav-cta">Discord</a>
+      <a href="https://discord.com/invite/GgkPMBMTrS" target="_blank" rel="noopener" class="pill">Discord</a>
     </nav>
     <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Open menu" aria-expanded="false">
       <svg class="ico-open" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
@@ -1213,67 +1719,63 @@
   </header>
 
   <section class="hero" aria-label="Provenance 2.0 overview">
-    <div class="titleplate">
-      <div class="titleplate-main">
-        <div class="titleplate-head">
-          <h1>Provenance</h1>
-          <span class="titleplate-ver">v2.0</span>
-        </div>
-        <p class="hero-pitch">
-          A roleplay focused Skyrim race overhaul where every bloodline pairs a reactive combat loop with a real early-game vulnerability and earned mastery exits. No Greater Powers, zero Papyrus polling, and full <em>Standalone</em>, <em>Paths of Empyrean</em>, and <em>SimonRim</em> progression.
-        </p>
-        <div class="hero-cta">
-          <a href="#races" class="btn btn-primary">
-            Explore Ten Races
-            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-          </a>
-          <a href="#compare" class="btn btn-ghost">Compare All Stats</a>
-        </div>
-        <div class="support-row">
-          <span>Supports</span>
-          <a href="#races">Standalone</a>
-          <a href="https://www.nexusmods.com/skyrimspecialedition/mods/58656" target="_blank" rel="noopener">Paths of Empyrean 1.5</a>
-          <a href="https://www.nexusmods.com/skyrimspecialedition/mods/30191" target="_blank" rel="noopener">SimonRim Suite</a>
-          <a href="https://github.com/Akryllic/Provenance" target="_blank" rel="noopener">GPL-3.0 Source</a>
-        </div>
+    <div class="hero-art" style="background-image:url('docs/web/provenance-hero-art.jpg');" aria-hidden="true"></div>
+    <div class="hero-copy">
+      <p class="eyebrow">Apodeictic &middot; Skyrim SE / AE 1.5.97 &middot; 1.6.1170 &middot; 1.7.104</p>
+      <h1 class="stack-title">
+        <span class="ghost">Bloodline</span>
+        <span class="solid">Provenance</span>
+      </h1>
+      <p class="hero-pitch">
+        A roleplay focused Skyrim race overhaul where every bloodline pairs a reactive combat loop with a real early-game vulnerability and earned mastery exits. No Greater Powers, zero Papyrus polling, and full <em>Standalone</em>, <em>Paths of Empyrean</em>, and <em>SimonRim</em> progression.
+      </p>
+      <div class="hero-cta">
+        <a href="#races" class="btn btn-primary">
+          Explore Ten Races
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+        </a>
+        <a href="#compare" class="btn btn-ghost">Compare All Stats</a>
       </div>
-      <div class="titleplate-ledger" aria-label="Release specifications">
-        <div class="ledger-row">
-          <span class="ledger-k">Skyrim Runtimes</span>
-          <span class="ledger-v">1.5.97 &middot; 1.6.1170 &middot; 1.7.104</span>
-        </div>
-        <div class="ledger-row">
-          <span class="ledger-k">Bloodlines</span>
-          <span class="ledger-v">10 Living &middot; 10 Vampire</span>
-        </div>
-        <div class="ledger-row">
-          <span class="ledger-k">Level-Up Spread</span>
-          <span class="ledger-v good">30 pts bounded</span>
-        </div>
-        <div class="ledger-row">
-          <span class="ledger-k">FOMOD Patches</span>
-          <span class="ledger-v">PoE 1.5 + 9 SimonRim ESLs</span>
-        </div>
-        <div class="ledger-row">
-          <span class="ledger-k">Implementation</span>
-          <span class="ledger-v accent">Native C++ &middot; Optional FLICK</span>
-        </div>
-        <div class="ledger-row">
-          <span class="ledger-k">Author</span>
-          <span class="ledger-v">Apodeictic &middot; GPL-3.0</span>
-        </div>
+      <div class="logo-row">
+        <span>Supports</span>
+        <a href="#races">Standalone</a>
+        <a href="https://www.nexusmods.com/skyrimspecialedition/mods/58656" target="_blank" rel="noopener">Paths of Empyrean 1.5</a>
+        <a href="https://www.nexusmods.com/skyrimspecialedition/mods/30191" target="_blank" rel="noopener">SimonRim Suite</a>
+        <a href="https://github.com/Akryllic/Provenance" target="_blank" rel="noopener">GPL-3.0 Source</a>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-label="Key figures">
+    <div class="stats">
+      <div class="stat" data-reveal>
+        <span class="num">10 + 10</span>
+        <span class="label">Races &amp; Vampire Variants</span>
+      </div>
+      <div class="stat" data-reveal style="--d:80ms;">
+        <span class="num">30 PTS</span>
+        <span class="label">Bounded Level-Up Spreads</span>
+      </div>
+      <div class="stat" data-reveal style="--d:160ms;">
+        <span class="num">10 ESL</span>
+        <span class="label">PoE &amp; SimonRim FOMOD Patches</span>
+      </div>
+      <div class="stat" data-reveal style="--d:240ms;">
+        <span class="num">C++ / F7</span>
+        <span class="label">Zero Papyrus &middot; Optional FLICK HUD</span>
       </div>
     </div>
   </section>
 
   <main>
     <section class="section section-bordered" id="races" aria-labelledby="races-heading">
-      <div class="section-head">
+      <div class="section-head" data-reveal>
+        <p class="section-eyebrow">The Ten Bloodlines</p>
         <h2 class="section-title" id="races-heading">Reactive Kits &amp; Telemetry</h2>
         <p class="section-sub">Select any bloodline to inspect its reactive combat loop, drawbacks, Standalone vs. Paths of Empyrean vs. SimonRim mastery exits, living and vampire telemetry, and starting skills.</p>
       </div>
 
-      <div class="picker-section">
+      <div class="picker-section" data-reveal>
         <div class="race-tablist" role="tablist" aria-label="Playable races" id="race-tablist"></div>
       </div>
 
@@ -1283,6 +1785,7 @@
         role="tabpanel"
         aria-live="polite"
         tabindex="-1"
+        data-reveal
       >
         <div class="detail-left-col">
           <div class="race-banner-card">
@@ -1294,7 +1797,7 @@
               <span class="detail-kit-badge" id="detail-kit">Legion Discipline</span>
             </div>
             <p class="detail-epigraph" id="detail-epigraph">Hold the line; break the counter.</p>
-            <ul class="innate-list" id="detail-innates"></ul>
+            <div class="innate-pills" id="detail-innates"></div>
           </div>
 
           <div class="callout-ability" id="detail-ability"></div>
@@ -1329,9 +1832,18 @@
           <div class="info-card">
             <h4 class="card-heading">
               <span>Player Starting Attributes</span>
-              <span class="card-heading-note" id="detail-total-note">Total 325</span>
+              <span class="card-heading-note" id="detail-total-note">Total 325 &middot; 0-140 scale</span>
             </h4>
-            <div class="triad-grid" id="detail-base-triad"></div>
+            <div class="stat-bars-group" id="detail-base-bars"></div>
+            <div class="scale-ticks" aria-hidden="true">
+              <div class="scale-ticks-labels">
+                <span>0</span>
+                <span>35</span>
+                <span>70</span>
+                <span>105</span>
+                <span>140</span>
+              </div>
+            </div>
             <div class="vessel-note" id="detail-vessel-note" hidden></div>
           </div>
 
@@ -1340,7 +1852,8 @@
               <span>Level-Up Gains</span>
               <span class="card-heading-note">30 total (Provenance.ini)</span>
             </h4>
-            <div class="triad-grid" id="detail-levelup"></div>
+            <div class="levelup-grid" id="detail-levelup"></div>
+            <div class="levelup-split-bar" id="detail-levelup-bar" aria-hidden="true"></div>
           </div>
 
           <div class="info-card">
@@ -1348,18 +1861,21 @@
               <span>Carry Weight</span>
               <span class="card-heading-note" id="detail-carry-note">Living (Vampire: 185)</span>
             </h4>
-            <div class="carry-ledger">
-              <span class="carry-ledger-val" id="detail-carry">170</span>
-              <span class="carry-ledger-meta" id="detail-carry-sub">Survival-scaled racial capacity</span>
+            <div class="carry-row">
+              <span class="stat-label"><span class="stat-pip pip-c" aria-hidden="true"></span>Carry</span>
+              <span class="stat-value" id="detail-carry">170</span>
+              <div class="stat-track stat-track-scaled" role="meter" aria-label="Carry weight" aria-valuemin="0" aria-valuemax="220" id="detail-carry-meter" aria-valuenow="170">
+                <div class="carry-fill" id="detail-carry-fill" style="width: 77.27%;"></div>
+              </div>
             </div>
           </div>
 
           <div class="info-card">
             <h4 class="card-heading">
-              <span>Base Regeneration (/ sec)</span>
+              <span>Base Regeneration</span>
               <span class="card-heading-note" id="detail-regen-note">Living rate</span>
             </h4>
-            <div class="triad-grid" id="detail-regen-triad"></div>
+            <div class="regen-bars-group" id="detail-regen-bars"></div>
             <div class="vampire-delta-note" id="detail-vamp-note" hidden></div>
           </div>
 
@@ -1388,18 +1904,19 @@
     </section>
 
     <section class="section section-bordered" id="compare" aria-labelledby="compare-heading">
-      <div class="section-head">
+      <div class="section-head" data-reveal>
+        <p class="section-eyebrow">Side-by-Side Telemetry</p>
         <h2 class="section-title" id="compare-heading">Bloodline Comparison Matrix</h2>
         <p class="section-sub">Sort any column to compare player starting pools, bounded 30-point level-up spreads, survival-scaled Carry Weight, vampire deltas, regeneration, and body scale.</p>
       </div>
-      <div class="section-toolbar">
+      <div class="section-toolbar" data-reveal>
         <span class="section-hint">Click any column header to sort, or click a race name to inspect its full card above.</span>
         <div class="seg-toggle" role="group" aria-label="Comparison table columns">
           <button type="button" class="seg-btn" data-matrix-view="core" aria-pressed="true">Core Stats &amp; Skills</button>
           <button type="button" class="seg-btn" data-matrix-view="vitals" aria-pressed="false">Regen, Vampire &amp; Body</button>
         </div>
       </div>
-      <div class="table-wrapper">
+      <div class="table-wrapper" data-reveal>
         <table class="compare-table" id="compare-table">
           <thead id="compare-thead"></thead>
           <tbody id="compare-tbody"></tbody>
@@ -1408,12 +1925,13 @@
     </section>
 
     <section class="section section-bordered" id="systems" aria-labelledby="systems-heading">
-      <div class="section-head">
+      <div class="section-head" data-reveal>
+        <p class="section-eyebrow">Architecture &amp; Progression</p>
         <h2 class="section-title" id="systems-heading">Earned Mastery &amp; Combat Loops</h2>
         <p class="section-sub">Every weakness evaluates through native record conditions with zero Papyrus scripts, while playable RACE records stay at 50/50/50 so humanoid NPCs keep vanilla pools.</p>
       </div>
       <div class="systems-grid">
-        <article class="system-card">
+        <article class="system-card" data-reveal>
           <h3>Three-Layer Mastery &amp; Overhaul Patches</h3>
           <p>No racial drawback locks a character out of a build forever:</p>
           <ul class="doc-list">
@@ -1423,7 +1941,7 @@
             <li><strong>Standalone, PoE 1.5 &amp; SimonRim:</strong> <span class="code-chip">Provenance.esp</span> uses vanilla skills and perks; the FOMOD bundles <span class="code-chip">Provenance - Paths of Empyrean.esp</span> plus 9 modular SimonRim ESL patches (<span class="code-chip">Adamant</span>, <span class="code-chip">Hand to Hand</span>, <span class="code-chip">Apprentice</span>, <span class="code-chip">Scion</span>, <span class="code-chip">Stormcrown</span>, <span class="code-chip">Gourmet</span>).</li>
           </ul>
         </article>
-        <article class="system-card">
+        <article class="system-card is-secondary" data-reveal style="--d:80ms;">
           <h3>Shared Combat Touches &amp; Green Pact Engine</h3>
           <p>Greater Powers are removed so your Shout key stays yours:</p>
           <ul class="doc-list">
@@ -1437,21 +1955,22 @@
     </section>
 
     <section class="section section-bordered" id="settings" aria-labelledby="settings-heading">
-      <div class="section-head">
+      <div class="section-head" data-reveal>
+        <p class="section-eyebrow">In-Game UI &amp; Configuration</p>
         <h2 class="section-title" id="settings-heading">FLICK Menu, HUD &amp; INI</h2>
         <p class="section-sub">Press F7 with FLICK (1.8+) installed to configure every option live, or run purely from Data/SKSE/Plugins/Provenance.ini without FLICK.</p>
       </div>
       <div class="systems-grid">
-        <article class="system-card">
+        <article class="system-card" data-reveal>
           <h3>Four-Tab FLICK Menu (F7) &amp; INI</h3>
           <ul class="doc-list">
-            <li><strong>My Bloodline:</strong> Live race, vampire, patch-mode, and Apprentice Versatile detection, true starting and level-up stats, active perks, live counter status, and colour-coded drawback states with live skill progress bars.</li>
+            <li><strong>My Bloodline:</strong> Live race, vampire, patch-mode, and Apprentice Versatile detection, true starting and level-up stats, active perks, live counter status, and colour-coded drawback pills with skill progress bars.</li>
             <li><strong>Gameplay &amp; Balance:</strong> Turning <strong>Racial Drawbacks</strong> off (<span class="code-chip">RacialDrawbacks = 0</span>) disables all racial weaknesses and lifts Bosmer's Green Pact while keeping every racial strength active (including Nord Thu'um Rekindled and Dunmer Veloth's Pyre). Includes Drawback Mastery toggle, 3-mode Bosmer Green Pact selector, and per-race tuning (Pyre 20%, Thu'um 33%, Bloodthirst 1.5% at 6 stacks, Shehai 3 steps / 4.0 s / 0.25 s).</li>
-            <li><strong>Level-Up Attributes:</strong> Per-race H/M/S sliders (0 to 50) with a 30-point total readout plus <span class="code-chip">[Default]</span> (+10/+10/+10) for custom races.</li>
+            <li><strong>Level-Up Attributes:</strong> Per-race H/M/S sliders (0 to 50) with a 30-point total badge plus <span class="code-chip">[Default]</span> (+10/+10/+10) for custom races.</li>
             <li><strong>Survival &amp; Modlist Lock-In:</strong> <span class="code-chip">ReconcileSurvivalCarryWeight = 1</span> zeroes duplicate flat Survival Carry Weight penalties at startup; <span class="code-chip">ForceOnLoad = 1</span> re-applies save-stored globals on every load.</li>
           </ul>
         </article>
-        <article class="system-card">
+        <article class="system-card is-secondary" data-reveal style="--d:80ms;">
           <h3>Racial Counter HUD &amp; Diagnostics</h3>
           <p>A contextual FLICK HUD widget renders your active racial stack counter and timer bar using the pre-baked Arcane Nine glyph atlas, draggable and scalable while F7 is open:</p>
           <ul class="doc-list">
@@ -1465,11 +1984,12 @@
     </section>
 
     <section class="section section-bordered" id="requirements" aria-labelledby="req-heading">
-      <div class="section-head">
+      <div class="section-head" data-reveal>
+        <p class="section-eyebrow">Load Order &amp; Ecosystem</p>
         <h2 class="section-title" id="req-heading">Requirements &amp; Compatibility</h2>
       </div>
       <div class="systems-grid">
-        <article class="system-card">
+        <article class="system-card" data-reveal>
           <h3>Requirements &amp; Optional Integrations</h3>
           <ul class="doc-list">
             <li><strong>Required:</strong> SKSE64, Address Library for SKSE Plugins, powerofthree's Tweaks, and Actor Value Generator.</li>
@@ -1479,7 +1999,7 @@
             <li><strong>Optional &middot; Precision, TK Dodge RE, CIF &amp; Woodcutting Tweaks:</strong> Precision scales Orsimer Bloodthirst off blow damage (capped at 1.25x max-Health share); TK Dodge RE + Addon drives dodge triggers and Redguard's -25% dodge cost; Core Impact Framework layers Bloodthirst gore audio; Woodcutting Tweaks choppable trees and logs are guarded automatically.</li>
           </ul>
         </article>
-        <article class="system-card">
+        <article class="system-card is-secondary" data-reveal style="--d:80ms;">
           <h3>Compatibility &amp; Cross-DLL Interop</h3>
           <ul class="doc-list">
             <li><strong>New game required:</strong> Start a new save when installing Provenance or changing its plugin patches.</li>
@@ -1492,11 +2012,9 @@
     </section>
   </main>
 
-  <section class="cta-strip" aria-labelledby="closing-heading">
-    <div>
-      <h2 id="closing-heading">Provenance 2.0 &middot; Open Source</h2>
-      <p>Full C++ source, FOMOD patch definitions, and configuration headers are published on GitHub under GPL-3.0.</p>
-    </div>
+  <section class="cta-strip" aria-labelledby="closing-heading" data-reveal>
+    <h2 id="closing-heading">Provenance 2.0 &middot; Open Source</h2>
+    <p>Full C++ source, FOMOD patch definitions, and configuration headers are published on GitHub under GPL-3.0.</p>
     <div class="hero-cta">
       <a href="https://github.com/Akryllic/Provenance" class="btn btn-primary" target="_blank" rel="noopener">View Source on GitHub</a>
       <a href="https://discord.com/invite/GgkPMBMTrS" class="btn btn-ghost" target="_blank" rel="noopener">Join the Discord</a>
@@ -1913,6 +2431,10 @@
         }
       ];
 
+      const BASE_SCALE_MAX = 140;
+      const CARRY_SCALE_MAX = 220;
+      const REGEN_SCALE_MAX = 5.20;
+
       let activeRaceId = "imperial";
       let exitMode = "all";
       let variantMode = "living";
@@ -1936,13 +2458,16 @@
       const exitsEl = document.getElementById("detail-exits");
       const variantLabelEl = document.getElementById("variant-status-label");
       const totalNoteEl = document.getElementById("detail-total-note");
-      const baseTriadEl = document.getElementById("detail-base-triad");
+      const baseBarsEl = document.getElementById("detail-base-bars");
       const vesselNoteEl = document.getElementById("detail-vessel-note");
       const levelupEl = document.getElementById("detail-levelup");
+      const levelupBarEl = document.getElementById("detail-levelup-bar");
       const carryEl = document.getElementById("detail-carry");
       const carryNoteEl = document.getElementById("detail-carry-note");
+      const carryMeterEl = document.getElementById("detail-carry-meter");
+      const carryFillEl = document.getElementById("detail-carry-fill");
       const regenNoteEl = document.getElementById("detail-regen-note");
-      const regenTriadEl = document.getElementById("detail-regen-triad");
+      const regenBarsEl = document.getElementById("detail-regen-bars");
       const vampNoteEl = document.getElementById("detail-vamp-note");
       const physicalEl = document.getElementById("detail-physical");
       const majorSkillsEl = document.getElementById("detail-major-skills");
@@ -1950,17 +2475,7 @@
       const compareTheadEl = document.getElementById("compare-thead");
       const compareTbodyEl = document.getElementById("compare-tbody");
 
-      const COL_MAX = {
-        bh: Math.max(...RACES.map(r => r.base.h)),
-        bm: Math.max(...RACES.map(r => r.base.m)),
-        bs: Math.max(...RACES.map(r => r.base.s)),
-        carry: Math.max(...RACES.map(r => r.carry)),
-        rh: Math.max(...RACES.map(r => parseFloat(r.regen.h))),
-        rm: Math.max(...RACES.map(r => parseFloat(r.regen.m))),
-        rs: Math.max(...RACES.map(r => parseFloat(r.regen.s)))
-      };
-
-      function setupNav() {
+      function setupNavAndReveal() {
         const syncScroll = () => {
           if (window.scrollY > 12) {
             siteNavEl.classList.add("scrolled");
@@ -1983,6 +2498,21 @@
             });
           });
         }
+
+        const revealNodes = document.querySelectorAll("[data-reveal]");
+        if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          revealNodes.forEach(n => n.classList.add("in"));
+        } else {
+          const io = new IntersectionObserver((entries) => {
+            entries.forEach(entry => {
+              if (entry.isIntersecting) {
+                entry.target.classList.add("in");
+                io.unobserve(entry.target);
+              }
+            });
+          }, { threshold: 0.08, rootMargin: "0px 0px -30px 0px" });
+          revealNodes.forEach(n => io.observe(n));
+        }
       }
 
       function buildTabs() {
@@ -1998,6 +2528,10 @@
           btn.setAttribute("aria-controls", "race-detail-panel");
           btn.setAttribute("aria-selected", race.id === activeRaceId ? "true" : "false");
 
+          const hPct = ((race.base.h / BASE_SCALE_MAX) * 100).toFixed(1);
+          const mPct = ((race.base.m / BASE_SCALE_MAX) * 100).toFixed(1);
+          const sPct = ((race.base.s / BASE_SCALE_MAX) * 100).toFixed(1);
+
           btn.innerHTML =
             '<div class="race-tab-top">' +
               '<span class="race-tab-icon" aria-hidden="true">' + race.svg + '</span>' +
@@ -2006,12 +2540,10 @@
                 '<span class="race-tab-kit">' + race.kit + '</span>' +
               '</span>' +
             '</div>' +
-            '<div class="tab-triad" aria-label="Health, Magicka, Stamina">' +
-              '<span class="t-h">' + race.base.h + '</span>' +
-              '<span class="t-sep" aria-hidden="true">&middot;</span>' +
-              '<span class="t-m">' + race.base.m + '</span>' +
-              '<span class="t-sep" aria-hidden="true">&middot;</span>' +
-              '<span class="t-s">' + race.base.s + '</span>' +
+            '<div class="tab-sparkbars" aria-hidden="true">' +
+              '<div class="tab-spark-track"><div class="tab-spark-fill-h" style="width:' + hPct + '%"></div></div>' +
+              '<div class="tab-spark-track"><div class="tab-spark-fill-m" style="width:' + mPct + '%"></div></div>' +
+              '<div class="tab-spark-track"><div class="tab-spark-fill-s" style="width:' + sPct + '%"></div></div>' +
             '</div>';
 
           btn.addEventListener("click", () => {
@@ -2102,7 +2634,7 @@
         epigraphEl.textContent = race.epigraph;
 
         innatesEl.innerHTML = race.innates
-          .map(item => '<li class="innate-item' + (item.accent ? ' is-accent' : '') + '">' + item.text + '</li>')
+          .map(item => '<span class="innate-pill' + (item.accent ? ' is-accent' : '') + '">' + item.text + '</span>')
           .join("");
 
         abilityEl.innerHTML = race.ability;
@@ -2121,12 +2653,26 @@
 
         const isVamp = variantMode === "vampire";
         variantLabelEl.textContent = isVamp ? "Telemetry: Vampire Variant" : "Telemetry: Living Bloodline";
-        totalNoteEl.textContent = "Total " + race.base.total;
+        totalNoteEl.textContent = "Total " + race.base.total + " \u00B7 0-140 scale";
 
-        baseTriadEl.innerHTML =
-          '<div class="triad-cell"><span class="triad-label">Health</span><span class="triad-val val-h">' + race.base.h + '</span></div>' +
-          '<div class="triad-cell"><span class="triad-label">Magicka</span><span class="triad-val val-m">' + race.base.m + '</span></div>' +
-          '<div class="triad-cell"><span class="triad-label">Stamina</span><span class="triad-val val-s">' + race.base.s + '</span></div>';
+        const baseAttrs = [
+          { label: "Health", val: race.base.h, cls: "stat-fill-health", pip: "pip-h" },
+          { label: "Magicka", val: race.base.m, cls: "stat-fill-magicka", pip: "pip-m" },
+          { label: "Stamina", val: race.base.s, cls: "stat-fill-stamina", pip: "pip-s" }
+        ];
+
+        baseBarsEl.innerHTML = baseAttrs.map(attr => {
+          const pct = Math.min(100, (attr.val / BASE_SCALE_MAX) * 100).toFixed(2);
+          return (
+            '<div class="stat-row">' +
+              '<span class="stat-label"><span class="stat-pip ' + attr.pip + '" aria-hidden="true"></span>' + attr.label + '</span>' +
+              '<span class="stat-value">' + attr.val + '</span>' +
+              '<div class="stat-track stat-track-scaled" role="meter" aria-label="Base ' + attr.label + '" aria-valuemin="0" aria-valuemax="140" aria-valuenow="' + attr.val + '">' +
+                '<div class="stat-fill ' + attr.cls + '" style="width: ' + pct + '%;"></div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join("");
 
         if (race.vesselNote) {
           vesselNoteEl.hidden = false;
@@ -2136,22 +2682,52 @@
           vesselNoteEl.textContent = "";
         }
 
-        levelupEl.innerHTML =
-          '<div class="triad-cell"><span class="triad-label">Health</span><span class="triad-val is-compact val-h">+' + race.levelup.h + '</span></div>' +
-          '<div class="triad-cell"><span class="triad-label">Magicka</span><span class="triad-val is-compact val-m">+' + race.levelup.m + '</span></div>' +
-          '<div class="triad-cell"><span class="triad-label">Stamina</span><span class="triad-val is-compact val-s">+' + race.levelup.s + '</span></div>';
+        const lvlAttrs = [
+          { label: "Health", val: race.levelup.h, pip: "pip-h" },
+          { label: "Magicka", val: race.levelup.m, pip: "pip-m" },
+          { label: "Stamina", val: race.levelup.s, pip: "pip-s" }
+        ];
+
+        levelupEl.innerHTML = lvlAttrs.map(attr => (
+          '<div class="levelup-pill">' +
+            '<span class="levelup-attr"><span class="stat-pip ' + attr.pip + '" aria-hidden="true"></span>' + attr.label + '</span>' +
+            '<span class="levelup-val">+' + attr.val + '</span>' +
+          '</div>'
+        )).join("");
+
+        levelupBarEl.innerHTML =
+          '<div class="split-seg-h" style="width:' + ((race.levelup.h / 30) * 100).toFixed(2) + '%"></div>' +
+          '<div class="split-seg-m" style="width:' + ((race.levelup.m / 30) * 100).toFixed(2) + '%"></div>' +
+          '<div class="split-seg-s" style="width:' + ((race.levelup.s / 30) * 100).toFixed(2) + '%"></div>';
 
         const activeCarry = isVamp ? race.vampCarry : race.carry;
         carryEl.textContent = String(activeCarry);
         carryNoteEl.textContent = isVamp ? "Vampire (+15 vs. living " + race.carry + ")" : "Living (Vampire: " + race.vampCarry + ")";
+        carryMeterEl.setAttribute("aria-valuenow", String(activeCarry));
+        carryFillEl.style.width = Math.min(100, (activeCarry / CARRY_SCALE_MAX) * 100).toFixed(2) + "%";
 
         const activeRegen = isVamp ? race.vampRegen : race.regen;
-        regenNoteEl.textContent = isVamp ? "Vampire rate" : "Living rate";
+        regenNoteEl.textContent = isVamp ? "Vampire rate (0-5.20 scale)" : "Living rate (0-5.20 scale)";
 
-        regenTriadEl.innerHTML =
-          '<div class="triad-cell"><span class="triad-label">Health</span><span class="triad-val is-compact val-h">' + activeRegen.h + '</span></div>' +
-          '<div class="triad-cell"><span class="triad-label">Magicka</span><span class="triad-val is-compact val-m">' + activeRegen.m + '</span></div>' +
-          '<div class="triad-cell"><span class="triad-label">Stamina</span><span class="triad-val is-compact val-s">' + activeRegen.s + '</span></div>';
+        const regenAttrs = [
+          { label: "Health", raw: activeRegen.h, pip: "pip-h" },
+          { label: "Magicka", raw: activeRegen.m, pip: "pip-m" },
+          { label: "Stamina", raw: activeRegen.s, pip: "pip-s" }
+        ];
+
+        regenBarsEl.innerHTML = regenAttrs.map(attr => {
+          const num = parseFloat(attr.raw);
+          const pct = Math.min(100, (num / REGEN_SCALE_MAX) * 100).toFixed(2);
+          return (
+            '<div class="regen-row">' +
+              '<span class="stat-label"><span class="stat-pip ' + attr.pip + '" aria-hidden="true"></span>' + attr.label + '</span>' +
+              '<span class="stat-value">' + attr.raw + '</span>' +
+              '<div class="regen-track" role="meter" aria-label="' + attr.label + ' regeneration" aria-valuemin="0" aria-valuemax="5.2" aria-valuenow="' + num + '">' +
+                '<div class="regen-fill" style="width: ' + pct + '%;"></div>' +
+              '</div>' +
+            '</div>'
+          );
+        }).join("");
 
         if (isVamp) {
           vampNoteEl.hidden = false;
@@ -2280,14 +2856,18 @@
         return list;
       }
 
-      function makeStatCell(val, colorCls, maxVal, note, noteTitle) {
+      function makeStatCell(val, colorVar, maxVal, note, noteTitle) {
         const td = document.createElement("td");
-        const isMax = parseFloat(val) >= maxVal;
-        td.className = "matrix-stat-cell " + colorCls + (isMax ? " is-max" : "");
+        td.className = "matrix-stat-cell";
+        const pct = Math.min(100, (parseFloat(val) / maxVal) * 100).toFixed(1);
         const noteHtml = note
           ? '<span class="matrix-val-note"' + (noteTitle ? ' title="' + noteTitle + '"' : '') + '>' + note + '</span>'
           : "";
-        td.innerHTML = String(val) + noteHtml;
+        td.innerHTML =
+          '<span class="matrix-val">' + val + noteHtml + '</span>' +
+          '<div class="matrix-mini-track" aria-hidden="true">' +
+            '<div class="matrix-mini-fill" style="width:' + pct + '%;background:' + colorVar + ';"></div>' +
+          '</div>';
         return td;
       }
 
@@ -2354,9 +2934,9 @@
           tr.appendChild(tdName);
 
           if (matrixView === "core") {
-            tr.appendChild(makeStatCell(race.base.h, "val-h", COL_MAX.bh));
-            tr.appendChild(makeStatCell(race.base.m, "val-m", COL_MAX.bm, race.id === "altmer" ? "(+60)" : "", race.vesselNote || ""));
-            tr.appendChild(makeStatCell(race.base.s, "val-s", COL_MAX.bs));
+            tr.appendChild(makeStatCell(race.base.h, "var(--stat-h)", BASE_SCALE_MAX));
+            tr.appendChild(makeStatCell(race.base.m, "var(--stat-m)", BASE_SCALE_MAX, race.id === "altmer" ? "(+60)" : "", race.vesselNote || ""));
+            tr.appendChild(makeStatCell(race.base.s, "var(--stat-s)", BASE_SCALE_MAX));
 
             const tdTotal = document.createElement("td");
             tdTotal.innerHTML = '<span class="total-badge">' + race.base.total + '</span>';
@@ -2367,15 +2947,15 @@
             tdLvl.textContent = race.levelup.h + " / " + race.levelup.m + " / " + race.levelup.s;
             tr.appendChild(tdLvl);
 
-            tr.appendChild(makeStatCell(race.carry, "val-c", COL_MAX.carry));
+            tr.appendChild(makeStatCell(race.carry, "var(--stat-carry)", CARRY_SCALE_MAX));
 
             const tdMajor = document.createElement("td");
             tdMajor.textContent = race.major.join(", ");
             tr.appendChild(tdMajor);
           } else {
-            tr.appendChild(makeStatCell(race.regen.h, "val-h", COL_MAX.rh));
-            tr.appendChild(makeStatCell(race.regen.m, "val-m", COL_MAX.rm));
-            tr.appendChild(makeStatCell(race.regen.s, "val-s", COL_MAX.rs));
+            tr.appendChild(makeStatCell(race.regen.h, "var(--stat-h)", 1.0));
+            tr.appendChild(makeStatCell(race.regen.m, "var(--stat-m)", 3.0));
+            tr.appendChild(makeStatCell(race.regen.s, "var(--stat-s)", 5.0));
 
             const tdVCarry = document.createElement("td");
             tdVCarry.className = "mono-cell";
@@ -2452,7 +3032,7 @@
         }
       }
 
-      setupNav();
+      setupNavAndReveal();
       buildTabs();
       setupToggles();
       readHashAndSelect();
