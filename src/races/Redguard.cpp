@@ -27,6 +27,7 @@ namespace
     {
         RE::BGSPerk* perk{ nullptr };
         RE::SpellItem* shehaiSpell{ nullptr };
+        RE::SpellItem* heavyCuirassSpell{ nullptr };
     };
 
     Forms g_forms;
@@ -34,6 +35,8 @@ namespace
     // TK Dodge Addon's own extra value, kNone when it isn't installed, so the addon stays optional
     RE::ActorValue g_dodgeCostAV{ RE::ActorValue::kNone };
     bool g_dodgeDiscountApplied{ false };
+    bool g_heavyCuirassActive{ false };
+    bool g_heavyCuirassSynced{ false };
     bool g_pendingLoadSync{ false };
 
     bool g_castingOwnSpell{ false };
@@ -115,6 +118,34 @@ namespace
         logger::debug("dodge: cost modifier now {}", wanted);
     }
 
+    void RefreshHeavyCuirassMarker(RE::Actor* a_actor)
+    {
+        if (!a_actor || !g_forms.heavyCuirassSpell) return;
+
+        const bool hasPerk = Hub::HasPerk(a_actor, g_forms.perk);
+        if (!hasPerk && !g_heavyCuirassActive && g_heavyCuirassSynced) return;
+
+        bool wantActive = false;
+        if (hasPerk) {
+            auto* body = a_actor->GetWornArmor(RE::BGSBipedObjectForm::BipedObjectSlot::kBody);
+            wantActive = body && body->IsHeavyArmor();
+        }
+
+        if (g_heavyCuirassSynced && wantActive == g_heavyCuirassActive) return;
+
+        const bool hasSpell = a_actor->HasSpell(g_forms.heavyCuirassSpell);
+        if (wantActive && !hasSpell) {
+            a_actor->AddSpell(g_forms.heavyCuirassSpell);
+            logger::debug("redguard: heavy cuirass marker applied");
+        } else if (!wantActive && hasSpell) {
+            a_actor->RemoveSpell(g_forms.heavyCuirassSpell);
+            logger::debug("redguard: heavy cuirass marker removed");
+        }
+
+        g_heavyCuirassActive = wantActive;
+        g_heavyCuirassSynced = true;
+    }
+
     void AdvanceShehai(RE::Actor* a_actor, std::int32_t a_steps, std::chrono::steady_clock::time_point a_now,
                        const char* a_why)
     {
@@ -143,6 +174,27 @@ namespace
         }
         logger::debug("power: Shehai answered");
     }
+
+    void TryFallbackShehaiStep(RE::Actor* a_actor, const char* a_why)
+    {
+        if (g_castingOwnSpell || Hub::IsTkDodgeInstalled() || !a_actor || !g_forms.shehaiSpell ||
+            !a_actor->IsInCombat()) {
+            return;
+        }
+        if (!Hub::HasPerk(a_actor, g_forms.perk) || !IsRedguardStance(a_actor)) return;
+        if (Hub::HasActiveEffectFrom(a_actor, g_forms.shehaiSpell)) return;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (g_lastDodgeAt != std::chrono::steady_clock::time_point{}) {
+            const float since = std::chrono::duration<float>(now - g_lastDodgeAt).count();
+            if (since >= 0.0f && since < REDGUARD_DODGE_GAP) {
+                return;
+            }
+        }
+        g_lastDodgeAt = now;
+
+        AdvanceShehai(a_actor, 1, now, a_why);
+    }
 }
 
 namespace Racials::Redguard
@@ -152,6 +204,8 @@ namespace Racials::Redguard
         g_forms = {};
         g_forms.perk = Hub::Resolve<RE::BGSPerk>("Apo_Prov_Redguard_GambitPerk", 0xC82, Hub::AB_PLUGIN);
         g_forms.shehaiSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Redguard_ShehaiSpell", 0xC83, Hub::AB_PLUGIN);
+        g_forms.heavyCuirassSpell =
+            Hub::Resolve<RE::SpellItem>("Apo_Prov_Redguard_HeavyCuirassSpell", 0xC85, Hub::AB_PLUGIN);
     }
 
     void ResolveExtraValues(bool a_avgPresent)
@@ -172,13 +226,17 @@ namespace Racials::Redguard
     {
         g_castingOwnSpell = false;
         g_dodgeDiscountApplied = false;
+        g_heavyCuirassActive = false;
+        g_heavyCuirassSynced = false;
         g_pendingLoadSync = true;
         g_shehaiCount = 0;
         g_shehaiLast = {};
         g_lastHitAt = {};
         g_lastDodgeAt = {};
 
-        RefreshDodgeCost(Hub::Player());
+        auto* player = Hub::Player();
+        RefreshDodgeCost(player);
+        RefreshHeavyCuirassMarker(player);
     }
 
     void TryInitialLoadSync(RE::Actor* a_player)
@@ -187,16 +245,22 @@ namespace Racials::Redguard
         if (!g_pendingLoadSync || !a_player || !a_player->Is3DLoaded()) return;
         g_pendingLoadSync = false;
         RefreshDodgeCost(a_player);
+        RefreshHeavyCuirassMarker(a_player);
     }
 
     void RefreshOnStateChange(RE::Actor* a_player)
     {
         RefreshDodgeCost(a_player);
+        RefreshHeavyCuirassMarker(a_player);
     }
 
     void OnHitDealt(const Internal::HitContext& a_hit)
     {
-        if (g_castingOwnSpell || !a_hit.byPlayer || !a_hit.liveVictim || a_hit.bashed || !g_forms.shehaiSpell) return;
+        if (g_castingOwnSpell || !a_hit.byPlayer || !a_hit.liveVictim || !g_forms.shehaiSpell) return;
+        if (a_hit.bashed) {
+            TryFallbackShehaiStep(a_hit.aggressor, "fallback weapon bash");
+            return;
+        }
         if (!IsBladeWeapon(a_hit.weapon)) return;
         if (!Hub::HasPerk(a_hit.aggressor, g_forms.perk) || !IsRedguardStance(a_hit.aggressor)) return;
 
@@ -217,6 +281,12 @@ namespace Racials::Redguard
         const bool windingUp = IsWindingUp(a_hit.victim);
         AdvanceShehai(a_hit.aggressor, windingUp ? 2 : 1, now,
                       windingUp ? "wind-up blade strike" : "blade strike");
+    }
+
+    void OnHitTaken(const Internal::IncomingHitContext& a_hit)
+    {
+        if (!a_hit.isPlayer || !a_hit.blocked || !a_hit.meleeWeaponHit) return;
+        TryFallbackShehaiStep(a_hit.victim, "fallback melee block");
     }
 
     void OnPlayerDodge(RE::Actor* a_player)
@@ -240,8 +310,10 @@ namespace Racials::Redguard
 
     void OnEquip(const Internal::EquipContext& a_equip)
     {
-        if (a_equip.isPlayer) {
-            RefreshDodgeCost(a_equip.actor);
+        if (!a_equip.isPlayer) return;
+        RefreshDodgeCost(a_equip.actor);
+        if (a_equip.base && a_equip.base->GetFormType() == RE::FormType::Armor) {
+            RefreshHeavyCuirassMarker(a_equip.actor);
         }
     }
 

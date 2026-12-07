@@ -46,7 +46,7 @@ namespace
                 break;
             }
             Racials::ResolveExtraValues();
-            Racials::OnGameLoaded();
+            Racials::OnGameLoaded(false);
             if (Settings::ForceSettingsOnLoad()) {
                 Menu::ApplyDefaults();
             }
@@ -55,7 +55,7 @@ namespace
         // The setting globals are saved with the game, so a new character has to get the INI's values here
         case SKSE::MessagingInterface::kNewGame:
             Racials::ResolveExtraValues();
-            Racials::OnGameLoaded();
+            Racials::OnGameLoaded(true);
             Menu::ApplyDefaults();
             break;
 
@@ -73,7 +73,7 @@ SKSEPluginLoad(const SKSE::LoadInterface* a_skse)
     // Trampoline gets sized here in Init for every write_call, same as ItzIvy05/GoToBed/src/plugin.cpp:15
     // Asking for more later does nothing, CommonLibSSE-NG only sets it up once
     // log = false keeps our SetupLog logger, Init would replace it otherwise
-    SKSE::Init(a_skse, { .log = false, .trampoline = true, .trampolineSize = 1 << 6 });
+    SKSE::Init(a_skse, { .log = false, .trampoline = true, .trampolineSize = 1 << 7 });
 
     const auto messaging = SKSE::GetMessagingInterface();
     if (!messaging || !messaging->RegisterListener(OnMessage)) {

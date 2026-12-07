@@ -180,7 +180,16 @@ namespace MenuDetail
             for (const auto& missing : a_card.missingPerks) {
                 rows.emplace_back(std::format("Missing perk in load order: {}", missing), BAD);
             }
-            if (!a_card.activePerks.empty()) {
+            if (a_card.versatileUnpatched) {
+                rows.emplace_back(
+                    "Apprentice Versatile Trait detected without an active Provenance Apprentice patch: racial passives and drawbacks remain active.",
+                    WARN);
+            }
+            if (a_card.versatileActive) {
+                rows.emplace_back(
+                    "Apprentice Versatile Trait active: racial bloodline passive and drawbacks are traded for +50 Health, Magicka, and Stamina.",
+                    SUPPRESSED);
+            } else if (!a_card.activePerks.empty()) {
                 std::string joined;
                 for (const auto& active : a_card.activePerks) {
                     AppendPart(joined, active);
@@ -190,7 +199,7 @@ namespace MenuDetail
                 rows.emplace_back("Active Racial Perks: none active on this character.", TEXT_MUTED);
             }
 
-            if (a_card.baseRaceId == "NordRace") {
+            if (!a_card.versatileActive && a_card.baseRaceId == "NordRace") {
                 if (!snap.mettleReady) {
                     rows.emplace_back("Sovngarde's Mettle counter missing from AVG configuration.", BAD);
                 } else {
@@ -202,7 +211,7 @@ namespace MenuDetail
                                     snap.thuumCutThisRecovery ? "Cut used" : "Cut ready"),
                         TEXT_MUTED);
                 }
-            } else if (a_card.baseRaceId == "ArgonianRace") {
+            } else if (!a_card.versatileActive && a_card.baseRaceId == "ArgonianRace") {
                 if (!snap.histSapReady) {
                     rows.emplace_back("Hist-Sap Surge counter missing from AVG configuration.", BAD);
                 } else {
@@ -213,7 +222,7 @@ namespace MenuDetail
                         std::format("Hist-Sap Surge: {} / 4  |  Hist Purge: {}", snap.histSapStacks, purgeState),
                         TEXT_MUTED);
                 }
-            } else if (a_card.baseRaceId == "HighElfRace") {
+            } else if (!a_card.versatileActive && a_card.baseRaceId == "HighElfRace") {
                 if (!snap.resonanceReady) {
                     rows.emplace_back("Aetherial Resonance counter missing from AVG configuration.", BAD);
                 } else {
@@ -225,32 +234,32 @@ namespace MenuDetail
                                                   snap.bloodRitualActive ? "  |  Blood Ritual (Health %)" : ""),
                                       TEXT_MUTED);
                 }
-            } else if (a_card.baseRaceId == "OrcRace") {
+            } else if (!a_card.versatileActive && a_card.baseRaceId == "OrcRace") {
                 if (!snap.oathForgedReady) {
                     rows.emplace_back("Oath-Forged counter missing from AVG configuration.", BAD);
                 } else {
                     const char* pariahState = snap.pariahActive ? "Active" : "Inactive";
                     rows.emplace_back(
-                        std::format("Oath-Forged: {} / 10  |  Unbroken Pariah: {}", snap.orcStacks, pariahState),
+                        std::format("Oath-Forged: {} / 6  |  Unbroken Pariah: {}", snap.orcStacks, pariahState),
                         snap.pariahActive ? SUPPRESSED : TEXT_MUTED);
                 }
-            } else if (a_card.baseRaceId == "WoodElfRace") {
+            } else if (!a_card.versatileActive && a_card.baseRaceId == "WoodElfRace") {
                 if (!snap.greenPactReady) {
                     rows.emplace_back("Green Pact counter missing from AVG configuration.", BAD);
                 } else {
                     const char* markState = snap.markActive ? "Active" : "Inactive";
                     const char* oathState = (a_card.drawbacksOn && snap.oathBrokenActive) ? "  |  Oath Broken" : "";
-                    rows.emplace_back(std::format("Green Pact: {} / 6  |  Mark of the Horn: {}{}", snap.bosmerStacks,
+                    rows.emplace_back(std::format("Green Pact: {} / 4  |  Mark of the Horn: {}{}", snap.bosmerStacks,
                                                   markState, oathState),
                                       (a_card.drawbacksOn && snap.oathBrokenActive) ? BAD : TEXT_MUTED);
                 }
-            } else if (a_card.baseRaceId == "RedguardRace") {
+            } else if (!a_card.versatileActive && a_card.baseRaceId == "RedguardRace") {
                 const char* stanceState = snap.redguardStance ? "Active" : "Inactive";
                 rows.emplace_back(std::format("Shehai: {} / {} steps{}  |  Stance: {}", snap.shehaiCount,
                                               Racials::Shehai().hits.load(), a_card.shehaiActive ? "  |  Active" : "",
                                               stanceState),
                                   a_card.shehaiActive ? SUPPRESSED : TEXT_MUTED);
-            } else if (a_card.baseRaceId == "DarkElfRace") {
+            } else if (!a_card.versatileActive && a_card.baseRaceId == "DarkElfRace") {
                 if (!snap.cinderEdgeReady) {
                     rows.emplace_back("Cinder-Edge counter missing from AVG configuration.", BAD);
                 } else {
@@ -264,7 +273,7 @@ namespace MenuDetail
                                                   snap.cinderEdgeStacks, ashState, pyreState),
                                       TEXT_MUTED);
                 }
-            } else if (a_card.baseRaceId == "ImperialRace") {
+            } else if (!a_card.versatileActive && a_card.baseRaceId == "ImperialRace") {
                 if (!snap.legionReady) {
                     rows.emplace_back("Legion Discipline counter missing from AVG configuration.", BAD);
                 } else {
@@ -276,7 +285,7 @@ namespace MenuDetail
                                                   snap.legionStacks, counterState, rallyState),
                                       TEXT_MUTED);
                 }
-            } else if (a_card.baseRaceId == "KhajiitRace") {
+            } else if (!a_card.versatileActive && a_card.baseRaceId == "KhajiitRace") {
                 if (!snap.lunarRhythmReady) {
                     rows.emplace_back("Lunar Rhythm counter missing from AVG configuration.", BAD);
                 } else {
@@ -286,7 +295,7 @@ namespace MenuDetail
                                                   snap.lunarRhythmStacks, pounceState, rollState),
                                       TEXT_MUTED);
                 }
-            } else if (a_card.baseRaceId == "BretonRace") {
+            } else if (!a_card.versatileActive && a_card.baseRaceId == "BretonRace") {
                 if (!snap.riposteReady) {
                     rows.emplace_back("Direnni Riposte counter missing from AVG configuration.", BAD);
                 } else {
@@ -478,12 +487,26 @@ namespace MenuDetail
             const float availW = FUCK::GetContentRegionAvail().x;
             if (availW <= 1.0f) return;
 
-            // Show which mastery exit set drives the cards so a user without the PoE patch knows why vanilla skill gates appear
+            // Show which mastery exit set drives the cards so a user missing a perk-overhaul patch sees why vanilla gates appear
+            const bool isBosmer = a_card.baseRaceId == "WoodElfRace";
+            const bool missingAdamantPatch = a_card.adamantActive && !a_card.adamantPatchActive;
+            const bool missingH2HPatch =
+                a_card.adamantPatchActive && a_card.handToHandActive && !a_card.handToHandPatchActive && isBosmer;
             const char* heading = "RACIAL DRAWBACKS & EARNED MASTERY";
-            const char* sourceTag = a_card.poePatchActive ? "Paths of Empyrean Patch Active"
-                                    : a_card.poeActive    ? "Paths of Empyrean (Patch Not Loaded)"
-                                                          : "Mastery Exits";
-            const ImVec4 tagColor = a_card.poePatchActive ? SUPPRESSED : (a_card.poeActive ? WARN : TEXT_MUTED);
+            const char* sourceTag =
+                a_card.poePatchActive                                         ? "Paths of Empyrean Patch Active"
+                : (a_card.adamantPatchActive && a_card.handToHandPatchActive) ? "Adamant + Hand to Hand Patches Active"
+                : missingH2HPatch                                             ? "Adamant Patch Active (Hand to Hand Patch Missing)"
+                : (missingAdamantPatch && a_card.handToHandPatchActive)       ? "Hand to Hand Patch Active (Adamant Patch Missing)"
+                : missingAdamantPatch                                         ? "Adamant (Patch Not Loaded)"
+                : a_card.adamantPatchActive                                   ? "Adamant Patch Active"
+                : a_card.poeActive                                            ? "Paths of Empyrean (Patch Not Loaded)"
+                                                                              : "Mastery Exits";
+            const ImVec4 tagColor =
+                (missingAdamantPatch || missingH2HPatch)                              ? WARN
+                : (a_card.poePatchActive || a_card.adamantPatchActive)                ? SUPPRESSED
+                : a_card.poeActive                                                    ? WARN
+                                                                                      : TEXT_MUTED;
 
             FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kBold), 0.52f);
             const ImVec2 headSize = FUCK::CalcTextSize(heading);
@@ -509,7 +532,11 @@ namespace MenuDetail
                 FUCK::TextDisabled("%s", "Unknown or custom race: no drawback set for it.");
                 return;
             }
-            if (!a_card.drawbacksOn) {
+            if (a_card.versatileActive) {
+                FUCK::TextColored(SUPPRESSED, "%s",
+                                  "Versatile Trait active: racial drawbacks are inactive alongside your racial passive.");
+                FUCK::Spacing();
+            } else if (!a_card.drawbacksOn) {
                 FUCK::TextColored(GOOD, "%s", "Racial Drawbacks are off.");
                 FUCK::Spacing();
             } else if (!a_card.masteryOn) {

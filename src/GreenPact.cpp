@@ -6,6 +6,7 @@
 #include <charconv>
 #include <chrono>
 #include <fstream>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -28,8 +29,14 @@ namespace
     // Same text as the perk entry's EPFD label, so the fallback reads like the normal prompt
     constexpr auto FALLBACK_MESSAGE = "The Green Pact Forbids Harming Nature.";
 
-    // A refused activation returns true, as if it was handled
-    constexpr bool BLOCK_RETURNS_TRUE = true;
+    // Returning false skips DispelAlteredStates, Story Manager events, and perk entry points on a refused press
+    constexpr bool BLOCK_RETURNS_FALSE = false;
+
+    // TESActivateEvent and vfunc 0x37 both fire inside one ActivateRef call, so collapse them onto one decision
+    constexpr float SAME_ACTIVATE_WINDOW = 0.05f;
+
+    // Caps recursive TESLevItem produce unwrapping so malformed cyclic leveled lists terminate cleanly
+    constexpr int MAX_LVLI_DEPTH = 4;
 
     struct Config {
         bool useChoppableTreeList{ true };
@@ -45,7 +52,9 @@ namespace
         RE::BGSListForm* forbiddenPlants{ nullptr };
         RE::BGSListForm* forbiddenTrees{ nullptr };
         RE::BGSListForm* forbiddenIngredients{ nullptr };
+        RE::BGSListForm* veggieFoods{ nullptr };           // Apo_Prov_Bosmer_VeggieFoodsList, optional for cross-DLL food prompt checks
         RE::BGSListForm* choppableTrees{ nullptr };        // ANDR_ChoppableTreeList, optional
+        RE::TESBoundObject* treeLog{ nullptr };            // ANDR_TreeLog_MISC, optional
         RE::BGSPerk* oathPerk{ nullptr };
         RE::BGSKeyword* greenPactKeyword{ nullptr };
         RE::BGSMessage* oathBrokenMsg{ nullptr };
@@ -54,10 +63,19 @@ namespace
 
     Forms g_forms;
 
+    struct RecentCheck {
+        const RE::TESObjectREFR* target{ nullptr };
+        const RE::TESObjectREFR* activator{ nullptr };
+        std::chrono::steady_clock::time_point when{};
+        bool refused{ false };
+    };
+
     std::unordered_set<const RE::TESBoundObject*> g_extraForbidden;
     std::unordered_set<const RE::TESBoundObject*> g_extraForbiddenProduce;
     std::string g_messageText{ FALLBACK_MESSAGE };
+    std::mutex g_refuseMutex;
     std::chrono::steady_clock::time_point g_lastNotify{};
+    RecentCheck g_recentCheck{};
     bool g_ready{ false };
 
     // Reads the [GreenPact] section itself with the shared IniText helpers, only the mode comes through Settings
@@ -183,6 +201,33 @@ namespace
         return a_list && a_form && a_list->HasForm(a_form);
     }
 
+    // Unwraps leveled-list produce without heap allocation so mods wrapping PFIG in an LVLI still trigger the pact
+    [[nodiscard]] bool IsProduceForbidden(const RE::TESBoundObject* a_produce, int a_depth = 0)
+    {
+        if (!a_produce) {
+            return false;
+        }
+        if (InList(g_forms.forbiddenIngredients, a_produce) || g_extraForbiddenProduce.contains(a_produce)) {
+            return true;
+        }
+        if (a_depth >= MAX_LVLI_DEPTH) {
+            return false;
+        }
+        if (const auto* lev = a_produce->As<RE::TESLevItem>()) {
+            // Index entries.data() bounded by numEntries to walk static leveled-list forms safely (InTheBottle/Empyrean/src/LeveledList/LeveledList.cpp:112-115)
+            if (const auto* entries = lev->entries.data()) {
+                for (std::uint8_t i = 0; i < lev->numEntries; ++i) {
+                    const auto* form = entries[i].form;
+                    const auto* item = form ? form->As<RE::TESBoundObject>() : nullptr;
+                    if (item && IsProduceForbidden(item, a_depth + 1)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
     [[nodiscard]] bool IsForbidden(const RE::TESBoundObject* a_base, const RE::TESBoundObject* a_produce)
     {
         // 1. base form is a forbidden plant or tree
@@ -200,8 +245,8 @@ namespace
             return true;
         }
 
-        // 4. anything that yields a forbidden ingredient
-        if (a_produce && (InList(g_forms.forbiddenIngredients, a_produce) || g_extraForbiddenProduce.contains(a_produce))) {
+        // 4. anything that yields a forbidden ingredient directly or through a leveled list
+        if (IsProduceForbidden(a_produce)) {
             return true;
         }
 
@@ -221,9 +266,10 @@ namespace
             return nullptr;
         }
 
-        // Check the player perk and the race keyword so Bosmer followers like Auri are bound too even though the perk is player only
-        const bool bound = (g_forms.oathPerk && actor->HasPerk(g_forms.oathPerk)) ||
-                           (g_forms.greenPactKeyword && actor->HasKeyword(g_forms.greenPactKeyword));
+        // Bind the player through the bloodline perk so Apprentice's Versatile trait lifts it cleanly, while Bosmer followers stay bound through the race keyword
+        const bool bound = actor->IsPlayerRef()
+                               ? (g_forms.oathPerk && actor->HasPerk(g_forms.oathPerk))
+                               : (g_forms.greenPactKeyword && actor->HasKeyword(g_forms.greenPactKeyword));
         return bound ? actor : nullptr;
     }
 
@@ -237,17 +283,26 @@ namespace
         }
     }
 
+    [[nodiscard]] bool ClaimNotifySlot(std::chrono::steady_clock::time_point a_now)
+    {
+        const auto elapsed = std::chrono::duration<float>(a_now - g_lastNotify).count();
+        if (g_lastNotify.time_since_epoch().count() != 0 && elapsed < g_config.notifyCooldown) {
+            return false;
+        }
+        g_lastNotify = a_now;
+        return true;
+    }
+
     void AnnounceRefusal(RE::Actor* a_actor, bool a_castSpell)
     {
-        const auto now = std::chrono::steady_clock::now();
-        const auto elapsed = std::chrono::duration<float>(now - g_lastNotify).count();
-
-        // The hook fires on every press, so the message needs a cooldown
-        if (g_lastNotify.time_since_epoch().count() != 0 && elapsed < g_config.notifyCooldown) {
+        bool shouldNotify = false;
+        {
+            std::scoped_lock lock(g_refuseMutex);
+            shouldNotify = ClaimNotifySlot(std::chrono::steady_clock::now());
+        }
+        if (!shouldNotify) {
             return;
         }
-
-        g_lastNotify = now;
 
         // Notify::Show also passes the engine's cancel-if-already-queued flag, on top of the cooldown
         Notify::Show(g_messageText.c_str());
@@ -257,15 +312,16 @@ namespace
         }
     }
 
-    [[nodiscard]] bool Refuse(const RE::TESBoundObject* a_base, const RE::TESBoundObject* a_produce,
-                              RE::TESObjectREFR* a_activatorRef)
+    [[nodiscard]] bool Refuse(const RE::TESObjectREFR* a_targetRef, const RE::TESBoundObject* a_base,
+                              const RE::TESBoundObject* a_produce, RE::TESObjectREFR* a_activatorRef)
     {
         if (!g_ready || !a_base) {
             return false;
         }
 
+        const auto mode = g_mode.load(std::memory_order_relaxed);
         // The other drawbacks check this switch through a record condition, this one has to ask in code
-        if (!Menu::RacialNegativesEnabled() || g_mode == GreenPact::Mode::kOff) {
+        if (!Menu::RacialNegativesEnabled() || mode == GreenPact::Mode::kOff) {
             return false;
         }
 
@@ -279,25 +335,45 @@ namespace
             return false;
         }
 
-        if (g_mode == GreenPact::Mode::kPenaltyOnly) {
+        const bool refused = mode == GreenPact::Mode::kBlock;
+        bool shouldNotify = false;
+        {
+            std::scoped_lock lock(g_refuseMutex);
+            const auto now = std::chrono::steady_clock::now();
+            if (a_targetRef && a_targetRef == g_recentCheck.target && a_activatorRef == g_recentCheck.activator &&
+                g_recentCheck.when.time_since_epoch().count() != 0 &&
+                std::chrono::duration<float>(now - g_recentCheck.when).count() < SAME_ACTIVATE_WINDOW) {
+                return g_recentCheck.refused;
+            }
+            g_recentCheck = { a_targetRef, a_activatorRef, now, refused };
+            shouldNotify = ClaimNotifySlot(now);
+        }
+
+        if (!refused) {
             logger::debug("Green Pact: penalised {:08X} (produce {:08X}) for {:08X}", a_base->GetFormID(),
                           a_produce ? a_produce->GetFormID() : 0, actor->GetFormID());
             // The harvest goes through here, so the penalty can't wait out the message cooldown or a quick second pick would be free
             CastPenalty(actor);
-            AnnounceRefusal(actor, false);
+            if (shouldNotify) {
+                Notify::Show(g_messageText.c_str());
+            }
             return false;
         }
 
         logger::debug("Green Pact: refused {:08X} (produce {:08X}) for {:08X}", a_base->GetFormID(),
                       a_produce ? a_produce->GetFormID() : 0, actor->GetFormID());
 
-        AnnounceRefusal(actor, g_config.castPenaltySpell);
+        if (shouldNotify) {
+            Notify::Show(g_messageText.c_str());
+            if (g_config.castPenaltySpell) {
+                CastPenalty(actor);
+            }
+        }
         return true;
     }
 
     // Activate is vfunc 0x37 on TESFlora, TESObjectTREE, TESObjectACTI and TESFurniture, each with its own vtable
     // Same vtable hook as vinymayan/Book-of-Perks/src/BookManager.cpp:26-43,408-409
-    // Not a TESActivateEvent sink, kStop there only stops the other sinks and the activation still happens
     template <class TForm, bool HasProduce>
     struct ActivateHook {
         static bool thunk(TForm* a_self, RE::TESObjectREFR* a_targetRef, RE::TESObjectREFR* a_activatorRef,
@@ -309,11 +385,80 @@ namespace
                 produce = a_self ? a_self->produceItem : nullptr;
             }
 
-            if (Refuse(a_self, produce, a_activatorRef)) {
-                return BLOCK_RETURNS_TRUE;
+            if (Refuse(a_targetRef, a_self, produce, a_activatorRef)) {
+                return BLOCK_RETURNS_FALSE;
             }
 
             return func(a_self, a_targetRef, a_activatorRef, a_arg3, a_object, a_targetCount);
+        }
+
+        static inline REL::Relocation<decltype(thunk)> func;
+    };
+
+    [[nodiscard]] const RE::TESBoundObject* GetProduce(const RE::TESBoundObject* a_base)
+    {
+        if (!a_base) {
+            return nullptr;
+        }
+        if (auto* flora = a_base->As<RE::TESFlora>()) {
+            return flora->produceItem;
+        }
+        if (auto* tree = a_base->As<RE::TESObjectTREE>()) {
+            return tree->produceItem;
+        }
+        return nullptr;
+    }
+
+    // Distinguishes timber and choppable trees from harvestable shrubs or chopping blocks so forests stay silent while plants keep their refusal warning
+    [[nodiscard]] bool IsForbiddenTree(const RE::TESBoundObject* a_base, const RE::TESBoundObject* a_produce)
+    {
+        if (!a_base) {
+            return false;
+        }
+        if (InList(g_forms.forbiddenTrees, a_base)) {
+            return true;
+        }
+        if (g_config.useChoppableTreeList && InList(g_forms.choppableTrees, a_base)) {
+            return true;
+        }
+        return g_forms.treeLog && a_produce == g_forms.treeLog;
+    }
+
+    [[nodiscard]] bool RefuseActivateEvent(RE::TESObjectREFR* a_targetRef, RE::TESObjectREFR* a_activatorRef)
+    {
+        if (!a_targetRef) {
+            return false;
+        }
+        auto* base = a_targetRef->GetBaseObject();
+        if (!base) {
+            return false;
+        }
+        return Refuse(a_targetRef, base, GetProduce(base), a_activatorRef);
+    }
+
+    // TESObjectREFR::ActivateRef dispatches TESActivateEvent before vfunc 0x37, which queues OnActivate on scripted plants such as Nirnroot
+    struct SendActivateSE {
+        static void thunk(RE::ScriptEventSourceHolder* a_holder,
+                          const RE::NiPointer<RE::TESObjectREFR>& a_objectActivated,
+                          const RE::NiPointer<RE::TESObjectREFR>& a_actionRef)
+        {
+            if (RefuseActivateEvent(a_objectActivated.get(), a_actionRef.get())) {
+                return;
+            }
+            func(a_holder, a_objectActivated, a_actionRef);
+        }
+
+        static inline REL::Relocation<decltype(thunk)> func;
+    };
+
+    // AE inlines SendActivateEvent into ActivateRef and calls BSTEventSource<TESActivateEvent>::SendEvent directly
+    struct SendActivateAE {
+        static void thunk(RE::BSTEventSource<RE::TESActivateEvent>* a_source, const RE::TESActivateEvent* a_event)
+        {
+            if (a_event && RefuseActivateEvent(a_event->objectActivated.get(), a_event->actionRef.get())) {
+                return;
+            }
+            func(a_source, a_event);
         }
 
         static inline REL::Relocation<decltype(thunk)> func;
@@ -341,14 +486,7 @@ namespace
             return false;
         }
 
-        const RE::TESBoundObject* produce = nullptr;
-        if (auto* flora = base->As<RE::TESFlora>()) {
-            produce = flora->produceItem;
-        } else if (auto* tree = base->As<RE::TESObjectTREE>()) {
-            produce = tree->produceItem;
-        }
-
-        return IsForbidden(base, produce);
+        return IsForbidden(base, GetProduce(base));
     }
 
     template <class T>
@@ -370,17 +508,26 @@ namespace
                 auto* data = static_cast<RE::HUDData*>(a_data);
                 if (const auto crossHairRef = data->crosshairRef.get();
                     crossHairRef && WouldRefuseRef(crossHairRef.get())) {
-                    // Replace only the prompt line, so the object keeps its name and any owned tag
-                    std::string text = data->text.c_str() ? data->text.c_str() : "";
-                    const auto firstBreak = text.find('\n');
-                    if (firstBreak != std::string::npos) {
-                        text = g_messageText + text.substr(firstBreak);
+                    auto* base = crossHairRef->GetBaseObject();
+                    if (IsForbiddenTree(base, GetProduce(base))) {
+                        // Mirror UpdateCrosshairs' native clear payload because kNone skips SetCrosshairTarget and leaves any prior prompt stuck on screen
+                        data->show = false;
+                        data->text = "";
+                        data->crosshairRef = {};
+                        data->type = RE::HUD_MESSAGE_TYPE::kSetCrosshairTarget;
                     } else {
-                        text = g_messageText;
-                    }
+                        // Replace only the prompt line, so the object keeps its name and any owned tag
+                        std::string text = data->text.c_str() ? data->text.c_str() : "";
+                        const auto firstBreak = text.find('\n');
+                        if (firstBreak != std::string::npos) {
+                            text = g_messageText + text.substr(firstBreak);
+                        } else {
+                            text = g_messageText;
+                        }
 
-                    data->text = text.c_str();
-                    data->type = RE::HUD_MESSAGE_TYPE::kSetCrosshairTargetTextOnly;  // no button, because pressing it does nothing
+                        data->text = text.c_str();
+                        data->type = RE::HUD_MESSAGE_TYPE::kSetCrosshairTargetTextOnly;  // no button, because pressing it does nothing
+                    }
                 }
             }
 
@@ -440,8 +587,7 @@ namespace GreenPact
         const bool inTrees = InList(g_forms.forbiddenTrees, base);
         const bool inChoppable = g_config.useChoppableTreeList && InList(g_forms.choppableTrees, base);
         const bool inExtra = g_extraForbidden.contains(base);
-        const bool produceForbidden =
-            produce && (InList(g_forms.forbiddenIngredients, produce) || g_extraForbiddenProduce.contains(produce));
+        const bool produceForbidden = IsProduceForbidden(produce);
 
         std::vector<std::string> lines;
         lines.push_back(std::format("{} [{:08X}] formType {}", nameOf(base), base->GetFormID(),
@@ -546,20 +692,25 @@ namespace GreenPact
             ResolveForm<RE::BGSListForm>("Apo_Prov_Bosmer_ForbiddenTreesList", 0xD0E, AB_PLUGIN, false);
         g_forms.forbiddenIngredients =
             ResolveForm<RE::BGSListForm>("Apo_Prov_Bosmer_ForbiddenIngredientsList", 0xD0F, AB_PLUGIN, false);
+        g_forms.veggieFoods =
+            ResolveForm<RE::BGSListForm>("Apo_Prov_Bosmer_VeggieFoodsList", 0xD10, AB_PLUGIN, true);
         g_forms.oathPerk = ResolveForm<RE::BGSPerk>("Apo_Prov_Bosmer_GreenPactPerk", 0xD02, AB_PLUGIN, false);
         g_forms.greenPactKeyword = ResolveForm<RE::BGSKeyword>("GreenPact", 0xD0C, AB_PLUGIN, true);
         g_forms.oathBrokenMsg = ResolveForm<RE::BGSMessage>("Apo_Prov_Bosmer_OathBrokenMsg", 0xD0B, AB_PLUGIN, true);
         g_forms.penaltySpell =
             ResolveForm<RE::SpellItem>("Apo_Prov_Bosmer_OathPenaltySpell", 0xD08, AB_PLUGIN, true);
 
-        // Resolved by editor ID at runtime so _ResourcePack.esl stays optional on 1.5.97
-        if (auto* aloe = RE::TESForm::LookupByEditorID<RE::TESBoundObject>("RP_AloeVeraLeaves01")) {
+        // Resolved optionally so _ResourcePack.esl stays safe on 1.5.97 and works without po3_Tweaks on AE
+        if (auto* aloe = ResolveForm<RE::TESBoundObject>("RP_AloeVeraLeaves01", 0xD0, "_ResourcePack.esl", true)) {
             g_extraForbiddenProduce.insert(aloe);
-            logger::debug("Green Pact: optional AE ingredient RP_AloeVeraLeaves01 -> {:08X}", aloe->GetFormID());
         }
 
         if (g_config.useChoppableTreeList) {
             g_forms.choppableTrees = ResolveForm<RE::BGSListForm>("ANDR_ChoppableTreeList", 0x807, WT_PLUGIN, true);
+            if (auto* treeLog = ResolveForm<RE::TESBoundObject>("ANDR_TreeLog_MISC", 0x802, WT_PLUGIN, true)) {
+                g_forms.treeLog = treeLog;
+                g_extraForbiddenProduce.insert(treeLog);
+            }
         }
 
         for (const auto& editorID : g_config.extraForbidden) {
@@ -584,11 +735,13 @@ namespace GreenPact
         }
 
         g_ready = true;
-        logger::info("Green Pact forms loaded: plants={} trees={} ingredients={} choppable={} extra={} msg=\"{}\"",
-                     g_forms.forbiddenPlants->forms.size(), g_forms.forbiddenTrees->forms.size(),
-                     g_forms.forbiddenIngredients->forms.size(),
-                     g_forms.choppableTrees ? g_forms.choppableTrees->forms.size() : 0, g_extraForbidden.size(),
-                     g_messageText);
+        logger::info(
+            "Green Pact forms loaded: plants={} trees={} ingredients={} choppable={} extra={} extraProduce={} "
+            "msg=\"{}\"",
+            g_forms.forbiddenPlants->forms.size(), g_forms.forbiddenTrees->forms.size(),
+            g_forms.forbiddenIngredients->forms.size(),
+            g_forms.choppableTrees ? g_forms.choppableTrees->forms.size() : 0, g_extraForbidden.size(),
+            g_extraForbiddenProduce.size(), g_messageText);
     }
 
     void Install()
@@ -602,6 +755,29 @@ namespace GreenPact
         InstallOne<RE::TESObjectTREE, true>("TESObjectTREE");
         InstallOne<RE::TESObjectACTI, false>("TESObjectACTI");
         InstallOne<RE::TESFurniture, false>("TESFurniture");
+
+        const bool ae = REL::Module::IsAE();
+        REL::Relocation<std::uintptr_t> activateTarget{ RELOCATION_ID(19369, 19796), REL::Relocate(0x37B, 0x434) };
+        const auto activateSite = activateTarget.address();
+        const auto activateDest = CallSite::Destination(activateSite);
+        const auto holderSingleton = REL::Relocation<std::uintptr_t>{ RELOCATION_ID(14108, 14298) }.address();
+        const auto sendActivate = REL::Relocation<std::uintptr_t>{ RELOCATION_ID(19666, 20038) }.address();
+        // Verified across all three runtimes, patchsite 19796+0x434/5, 1.7.104:19796+0x434/5, 1.5.97:19369+0x37B/5
+        const bool activateAnchored = CallSite::Destination(activateSite - (ae ? 0x42 : 0x10)) == holderSingleton;
+        if (CallSite::Hookable(activateDest, sendActivate, activateAnchored)) {
+            const bool chained = !CallSite::InExe(activateDest);
+            if (ae) {
+                WriteThunkCall<SendActivateAE>(activateSite);
+            } else {
+                WriteThunkCall<SendActivateSE>(activateSite);
+            }
+            logger::info("Green Pact: hooked TESActivateEvent dispatch{}.",
+                         chained ? ", behind another plugin's hook" : "");
+        } else {
+            logger::error("Green Pact: TESActivateEvent hook skipped, SkyrimSE.exe+{:X} is not a verified activate "
+                          "event call.",
+                          activateSite - REL::Module::get().base());
+        }
 
         REL::Relocation<std::uintptr_t> target{ RELOCATION_ID(39535, 40621), REL::Relocate(0x289, 0x280) };
         const auto site = target.address();
@@ -624,4 +800,24 @@ namespace GreenPact
 
         logger::info("Green Pact enforcement active.");
     }
+}
+
+extern "C" __declspec(dllexport) bool __cdecl Provenance_IsGreenPactForbidden(RE::TESObjectREFR* a_ref) noexcept
+{
+    if (!a_ref || !g_ready || g_mode.load(std::memory_order_relaxed) != GreenPact::Mode::kBlock ||
+        !Menu::RacialNegativesEnabled()) {
+        return false;
+    }
+
+    if (!GetOathBoundActor(RE::PlayerCharacter::GetSingleton())) {
+        return false;
+    }
+
+    if (WouldRefuseRef(a_ref)) {
+        return true;
+    }
+
+    const auto* base = a_ref->GetBaseObject();
+    const auto* alchemy = base ? base->As<RE::AlchemyItem>() : nullptr;
+    return alchemy && alchemy->IsFood() && InList(g_forms.veggieFoods, alchemy);
 }

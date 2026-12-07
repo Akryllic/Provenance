@@ -48,6 +48,38 @@ namespace MenuDetail
 
         std::array<RE::BGSPerk*, std::size(PERK_ROWS)> g_racialPerks{};
 
+        struct RaceStatOffset
+        {
+            const char* race;
+            float health;
+            float magicka;
+            float stamina;
+        };
+
+        // Matches Apo_Prov_Core_PlayerStatsAb so My Bloodline displays true starting pools while RACE::DATA stays 50/50/50
+        constexpr RaceStatOffset PLAYER_RACE_OFFSETS[] = {
+            { "ArgonianRace", 15.0f, 30.0f, 30.0f },
+            { "BretonRace", 5.0f, 60.0f, 5.0f },
+            { "DarkElfRace", 15.0f, 45.0f, 15.0f },
+            { "HighElfRace", 0.0f, 70.0f, 0.0f },
+            { "ImperialRace", 20.0f, 45.0f, 20.0f },
+            { "KhajiitRace", 5.0f, 30.0f, 35.0f },
+            { "NordRace", 30.0f, 20.0f, 30.0f },
+            { "OrcRace", 45.0f, 0.0f, 25.0f },
+            { "RedguardRace", 20.0f, 20.0f, 30.0f },
+            { "WoodElfRace", 10.0f, 40.0f, 30.0f },
+        };
+
+        [[nodiscard]] RaceStatOffset RacialOffsetFor(std::string_view a_baseRace)
+        {
+            for (const auto& entry : PLAYER_RACE_OFFSETS) {
+                if (a_baseRace == entry.race) {
+                    return entry;
+                }
+            }
+            return { "", 0.0f, 0.0f, 0.0f };
+        }
+
         // Bonemold, Chitin and Nordic heavy count as segmented or lined, and so does Orcish
         constexpr std::array SEGMENTED_MATERIALS{ "DLC2ArmorMaterialBonemoldHeavy", "DLC2ArmorMaterialChitinHeavy",
             "DLC2ArmorMaterialNordicHeavy", "ArmorMaterialOrcish" };
@@ -58,6 +90,7 @@ namespace MenuDetail
             std::vector<RE::BGSKeyword*> segmented;
             RE::BGSKeyword* magicArmorSpell{ nullptr };
             RE::BGSKeyword* magicWard{ nullptr };
+            RE::BGSKeyword* versatileTrait{ nullptr };
         };
 
         CardForms g_cardForms;
@@ -310,14 +343,35 @@ namespace MenuDetail
             return a_accommodation == Accommodation::kMettle || a_actor->IsInCombat();
         }
 
+        [[nodiscard]] const ExitSet& SelectExits(const DrawbackSpec& a_spec, bool a_poePatchActive,
+                                                 bool a_adamantPatchActive, bool a_handToHandPatchActive)
+        {
+            if (a_poePatchActive) {
+                return a_spec.poe;
+            }
+            if (a_handToHandPatchActive && a_spec.handToHand.has_value()) {
+                return *a_spec.handToHand;
+            }
+            if (a_adamantPatchActive) {
+                return a_spec.adamant;
+            }
+            return a_spec.standalone;
+        }
+
         [[nodiscard]] CardLine BuildLine(RE::Actor* a_player, const DrawbackSpec& a_spec, bool a_drawbacksOn,
-                                         bool a_masteryOn, bool a_poePatchActive)
+                                         bool a_masteryOn, bool a_poePatchActive, bool a_adamantPatchActive,
+                                         bool a_handToHandPatchActive, bool a_versatileActive)
         {
             CardLine line;
             line.text = a_spec.text;
 
             if (a_spec.greenPact) {
                 line.note = "Set from the Bosmer Green Pact option on the Gameplay & Balance page.";
+                if (a_versatileActive) {
+                    line.status = "OFF (VERSATILE)";
+                    line.color = SUPPRESSED;
+                    return line;
+                }
                 if (!a_drawbacksOn) {
                     line.status = "OFF";
                     line.color = GOOD;
@@ -340,7 +394,8 @@ namespace MenuDetail
                 return line;
             }
 
-            const ExitSet& exits = a_poePatchActive ? a_spec.poe : a_spec.standalone;
+            const ExitSet& exits =
+                SelectExits(a_spec, a_poePatchActive, a_adamantPatchActive, a_handToHandPatchActive);
 
             line.halve = DescribeExit(exits.halve);
             if (exits.materialPerk) {
@@ -373,7 +428,13 @@ namespace MenuDetail
                                       exits.materialPerk != nullptr || exits.materialSkill.has_value();
             const bool hasOvercomeExit = !exits.overcome.skills.empty() || !exits.overcome.perks.empty();
 
-            if (!a_drawbacksOn) {
+            if (a_versatileActive) {
+                line.status = "OFF (VERSATILE)";
+                line.color = SUPPRESSED;
+                line.showProgress = true;
+                line.progress = 1.0f;
+                line.progressLabel = "Versatile";
+            } else if (!a_drawbacksOn) {
                 line.status = "OFF";
                 line.color = GOOD;
                 line.showProgress = true;
@@ -418,6 +479,11 @@ namespace MenuDetail
 
         void FillLivePill(std::string_view a_baseRace, Card& a_card, const Hud::RaceVisual* a_visual)
         {
+            if (a_card.versatileActive) {
+                a_card.livePillText = "VERSATILE (+50 H/M/S)";
+                a_card.livePillColor = SUPPRESSED;
+                return;
+            }
             const auto& snap = a_card.snap;
             if (a_baseRace == "NordRace") {
                 if (snap.crisisActive) {
@@ -451,8 +517,8 @@ namespace MenuDetail
                     a_card.livePillText = "UNBROKEN PARIAH";
                     a_card.livePillColor = a_visual ? VisualColor(a_visual->crisis) : SUPPRESSED;
                 } else if (snap.oathForgedReady) {
-                    a_card.livePillText = std::format("OATH-FORGED {} / 10", snap.orcStacks);
-                    const bool peak = snap.orcStacks >= 10;
+                    a_card.livePillText = std::format("OATH-FORGED {} / 6", snap.orcStacks);
+                    const bool peak = snap.orcStacks >= 6;
                     a_card.livePillColor = a_visual ? VisualColor(peak ? a_visual->peak : a_visual->base) : WARN;
                 }
             } else if (a_baseRace == "WoodElfRace") {
@@ -460,11 +526,11 @@ namespace MenuDetail
                     a_card.livePillText = "GREEN PACT BROKEN";
                     a_card.livePillColor = BAD;
                 } else if (snap.markActive) {
-                    a_card.livePillText = std::format("MARK OF THE HORN  |  {} / 6", snap.bosmerStacks);
+                    a_card.livePillText = std::format("MARK OF THE HORN  |  {} / 4", snap.bosmerStacks);
                     a_card.livePillColor = a_visual ? VisualColor(a_visual->crisis) : WARN;
                 } else if (snap.greenPactReady) {
-                    a_card.livePillText = std::format("GREEN PACT {} / 6", snap.bosmerStacks);
-                    const bool peak = snap.bosmerStacks >= 6;
+                    a_card.livePillText = std::format("GREEN PACT {} / 4", snap.bosmerStacks);
+                    const bool peak = snap.bosmerStacks >= 4;
                     a_card.livePillColor = a_visual ? VisualColor(peak ? a_visual->peak : a_visual->base) : WARN;
                 }
             } else if (a_baseRace == "RedguardRace") {
@@ -528,6 +594,11 @@ namespace MenuDetail
             if (auto* data = RE::TESDataHandler::GetSingleton()) {
                 card.poeActive = IsPluginLoaded(data, POE_PLUGIN);
                 card.poePatchActive = IsPluginLoaded(data, POE_PATCH_PLUGIN);
+                card.adamantActive = IsPluginLoaded(data, ADAMANT_PLUGIN);
+                card.adamantPatchActive = !card.poePatchActive && IsPluginLoaded(data, ADAMANT_PATCH_PLUGIN);
+                card.handToHandActive = IsPluginLoaded(data, HANDTOHAND_PLUGIN);
+                card.handToHandPatchActive = !card.poePatchActive && IsPluginLoaded(data, HANDTOHAND_PATCH_PLUGIN);
+                card.apprenticePatchActive = IsPluginLoaded(data, APPRENTICE_PATCH_PLUGIN);
             }
 
             // Keep the smart pointer alive across DescribeTarget so a transient crosshair ref cannot unload underneath it
@@ -555,11 +626,19 @@ namespace MenuDetail
                 card.race = std::format("{} ({}){}", card.raceName, rawId.empty() ? "no editor ID" : rawId,
                                         card.isVampire ? " [Vampire Variant]" : "");
 
+                const auto* playerBase = player->GetActorBase();
+                const float acbsH = playerBase ? static_cast<float>(playerBase->actorData.healthOffset) : 0.0f;
+                const float acbsM = playerBase ? static_cast<float>(playerBase->actorData.magickaOffset) : 0.0f;
+                const float acbsS = playerBase ? static_cast<float>(playerBase->actorData.staminaOffset) : 0.0f;
+                const auto raceOff = RacialOffsetFor(baseRace);
+                const float startH = race->data.startingHealth + acbsH + raceOff.health;
+                const float startM = race->data.startingMagicka + acbsM + raceOff.magicka;
+                const float startS = race->data.startingStamina + acbsS + raceOff.stamina;
+
                 const auto gains = Settings::GetForRace(race);
                 card.statsSummary = std::format(
-                    "Base {:.0f} / {:.0f} / {:.0f}  |  Carry {:.0f}  |  Level-Up +{} / +{} / +{}",
-                    race->data.startingHealth, race->data.startingMagicka, race->data.startingStamina,
-                    race->data.baseCarryWeight, gains.health, gains.magicka, gains.stamina);
+                    "Base {:.0f} / {:.0f} / {:.0f}  |  Carry {:.0f}  |  Level-Up +{} / +{} / +{}", startH, startM,
+                    startS, race->data.baseCarryWeight, gains.health, gains.magicka, gains.stamina);
             }
 
             for (std::size_t i = 0; i < std::size(PERK_ROWS); ++i) {
@@ -567,6 +646,20 @@ namespace MenuDetail
                     card.missingPerks.emplace_back(PERK_ROWS[i].editorID);
                 } else if (player->HasPerk(g_racialPerks[i])) {
                     card.activePerks.push_back(std::format("{} ({})", PERK_ROWS[i].power, PERK_ROWS[i].race));
+                }
+            }
+
+            if (g_cardForms.versatileTrait) {
+                if (auto* magicTarget = player->AsMagicTarget()) {
+                    const bool hasVersatileKw =
+                        magicTarget->HasMagicEffectWithKeyword(g_cardForms.versatileTrait, nullptr);
+                    if (hasVersatileKw) {
+                        if (card.apprenticePatchActive && card.activePerks.empty()) {
+                            card.versatileActive = true;
+                        } else {
+                            card.versatileUnpatched = true;
+                        }
+                    }
                 }
             }
 
@@ -580,8 +673,9 @@ namespace MenuDetail
             if (spec != specs.end()) {
                 card.knownRace = true;
                 for (const auto& drawback : spec->drawbacks) {
-                    card.lines.push_back(
-                        BuildLine(player, drawback, card.drawbacksOn, card.masteryOn, card.poePatchActive));
+                    card.lines.push_back(BuildLine(player, drawback, card.drawbacksOn, card.masteryOn,
+                                                   card.poePatchActive, card.adamantPatchActive,
+                                                   card.handToHandPatchActive, card.versatileActive));
                 }
             }
             return card;
@@ -630,33 +724,37 @@ namespace MenuDetail
         g_cardForms = {};
         std::vector<std::string_view> missing;
 
-        const bool poePatchLoaded = IsPluginLoaded(RE::TESDataHandler::GetSingleton(), POE_PATCH_PLUGIN);
+        auto* data = RE::TESDataHandler::GetSingleton();
+        const bool poePatchLoaded = IsPluginLoaded(data, POE_PATCH_PLUGIN);
+        const bool adamantPatchLoaded = !poePatchLoaded && IsPluginLoaded(data, ADAMANT_PATCH_PLUGIN);
+        const bool handToHandPatchLoaded = !poePatchLoaded && IsPluginLoaded(data, HANDTOHAND_PATCH_PLUGIN);
 
-        const auto resolve = [&missing](const char* a_editorID, bool a_required) {
+        const auto resolve = [&missing](const char* a_editorID) {
             if (!a_editorID || g_cardForms.perks.contains(a_editorID)) {
                 return;
             }
             auto* perk = RE::TESForm::LookupByEditorID<RE::BGSPerk>(a_editorID);
             g_cardForms.perks.emplace(a_editorID, perk);
-            if (!perk && a_required) {
+            if (!perk) {
                 missing.emplace_back(a_editorID);
             }
         };
 
-        const auto resolveSet = [&resolve](const ExitSet& a_set, bool a_required) {
+        const auto resolveSet = [&resolve](const ExitSet& a_set) {
             for (const auto* perk : a_set.halve.perks) {
-                resolve(perk, a_required);
+                resolve(perk);
             }
             for (const auto* perk : a_set.overcome.perks) {
-                resolve(perk, a_required);
+                resolve(perk);
             }
-            resolve(a_set.materialPerk, a_required);
+            resolve(a_set.materialPerk);
         };
 
         for (const auto& race : RaceSpecs()) {
             for (const auto& drawback : race.drawbacks) {
-                resolveSet(drawback.standalone, !poePatchLoaded);
-                resolveSet(drawback.poe, poePatchLoaded);
+                const ExitSet& active =
+                    SelectExits(drawback, poePatchLoaded, adamantPatchLoaded, handToHandPatchLoaded);
+                resolveSet(active);
             }
         }
 
@@ -670,6 +768,7 @@ namespace MenuDetail
 
         g_cardForms.magicArmorSpell = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("MagicArmorSpell");
         g_cardForms.magicWard = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("MagicWard");
+        g_cardForms.versatileTrait = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("MAG_TraitVersatileKeyword");
         if (!g_cardForms.magicArmorSpell) {
             missing.emplace_back("MagicArmorSpell");
         }
@@ -678,8 +777,13 @@ namespace MenuDetail
         }
 
         if (missing.empty()) {
+            const char* mode = poePatchLoaded                                  ? "PoE patch"
+                               : (adamantPatchLoaded && handToHandPatchLoaded) ? "Adamant + Hand to Hand patches"
+                               : handToHandPatchLoaded                         ? "Hand to Hand patch (Adamant patch missing)"
+                               : adamantPatchLoaded                            ? "Adamant patch"
+                                                                               : "standalone";
             logger::info("Menu: all {} drawback exit perks and {} keywords found ({}).", g_cardForms.perks.size(),
-                         g_cardForms.segmented.size() + 2, poePatchLoaded ? "PoE patch" : "standalone");
+                         g_cardForms.segmented.size() + 2, mode);
         } else {
             for (const auto name : missing) {
                 logger::warn("Menu: drawback card form {} not found, that exit will never show as met.", name);

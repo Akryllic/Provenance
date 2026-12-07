@@ -2,6 +2,7 @@
 #include "RacialsInternal.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 
 #pragma warning(push)
@@ -16,16 +17,19 @@ namespace
 {
     namespace Hub = Racials::Internal;
 
-    constexpr std::int32_t ORC_MAX_STACKS = 10;
+    constexpr std::int32_t ORC_MAX_STACKS = 6;
 
     // Power attacks only spend Oath-Forged once battle drives Health below 70%
     constexpr float BLOODTHIRST_SPEND_HEALTH = 0.70f;
 
-    // Share of missing Health restored at ten stacks, scaling down linearly with stacks held
-    constexpr float BLOODTHIRST_SPEND_MISSING = 0.40f;
+    // Share of missing Health restored at six stacks (6% per stack), scaling down linearly with stacks held
+    constexpr float BLOODTHIRST_SPEND_MISSING = 0.36f;
 
-    // Converts the slider's max-Health share into a share of the blow's damage, for the Precision path
-    constexpr float BLOODTHIRST_DAMAGE_SCALE = 6.67f;
+    // Converts the slider's max-Health share into a share of the blow's damage (8% at default 1.5% slider)
+    constexpr float BLOODTHIRST_DAMAGE_SCALE = 16.0f / 3.0f;
+
+    // Caps Precision per-hit healing at 1.25x the max-Health share (1.875% max Health at default 1.5% slider)
+    constexpr float BLOODTHIRST_PRECISION_CAP_RATIO = 1.25f;
 
     // A cleaving swing that strikes several actors still counts as one attack for stacks and Onryo Dread
     constexpr float OATHFORGED_SWING_GAP = 0.25f;
@@ -48,11 +52,11 @@ namespace
     bool g_precisionDriving{ false };
 
     // Both counters only move while Precision drives, so a growing gap means it is not seeing some melee hits
-    std::uint64_t g_precisionHits{ 0 };
+    std::atomic<std::uint64_t> g_precisionHits{ 0 };
     std::uint64_t g_vanillaMeleeSeen{ 0 };
 
     // Records whether Precision's target was alive before DealDamage ran, so killing blows still count while corpses stay excluded (ersh1/Precision/src/PendingHit.cpp:50-51,228-232)
-    RE::FormID g_preHitAliveTarget{ 0 };
+    std::atomic<RE::FormID> g_preHitAliveTarget{ 0 };
 
     std::chrono::steady_clock::time_point g_lastSwing{};
 
@@ -67,13 +71,18 @@ namespace
         return maxHealth * atFullStacks * static_cast<float>(a_stacks) / static_cast<float>(ORC_MAX_STACKS);
     }
 
-    [[nodiscard]] float BloodthirstFromDamage(std::int32_t a_stacks, float a_damage)
+    [[nodiscard]] float BloodthirstFromDamage(RE::Actor* a_orc, std::int32_t a_stacks, float a_damage)
     {
-        if (a_stacks <= 0 || a_damage <= 0.0f) return 0.0f;
+        if (!a_orc || a_stacks <= 0 || a_damage <= 0.0f) return 0.0f;
 
-        const float share = Menu::BloodthirstFraction() * BLOODTHIRST_DAMAGE_SCALE;
-        if (share <= 0.0f) return 0.0f;
-        return a_damage * share * static_cast<float>(a_stacks) / static_cast<float>(ORC_MAX_STACKS);
+        const float slider = Menu::BloodthirstFraction();
+        if (slider <= 0.0f) return 0.0f;
+
+        const float stackFrac = static_cast<float>(a_stacks) / static_cast<float>(ORC_MAX_STACKS);
+        const float rawHeal = a_damage * (slider * BLOODTHIRST_DAMAGE_SCALE) * stackFrac;
+        const float maxHealth = a_orc->GetActorValueMax(RE::ActorValue::kHealth);
+        const float capHeal = maxHealth * (slider * BLOODTHIRST_PRECISION_CAP_RATIO) * stackFrac;
+        return std::min(rawHeal, capHeal);
     }
 
     [[nodiscard]] float BloodthirstSpendAmount(RE::Actor* a_orc, std::int32_t a_stacks)
@@ -97,7 +106,7 @@ namespace
 
         // One cleaving swing only runs its stack, Onryo Dread and Bloodthirst Spend check once
         if (!sameSwing) {
-            // Read before spending or bumping, so a 10-stack power attack triggers Onryo Dread even if it spends the stack or lands above 70% Health
+            // Read before spending or bumping, so a 6-stack power attack triggers Onryo Dread even if it spends the stack or lands above 70% Health
             if (a_powerAttack && stacksBefore >= ORC_MAX_STACKS) {
                 Hub::TriggerOnryoDread(a_orc);
             }
@@ -148,7 +157,7 @@ namespace
         // Read after the bump, so the first swing of a fight already returns its one stack
         const auto stacks = Hub::GetStacks(a_orc, g_orcStacksAV);
         const float restore =
-            a_hasDamage ? BloodthirstFromDamage(stacks, a_damage) : BloodthirstFromMaxHealth(a_orc, stacks);
+            a_hasDamage ? BloodthirstFromDamage(a_orc, stacks, a_damage) : BloodthirstFromMaxHealth(a_orc, stacks);
         if (restore <= 0.0f) return;
 
         // Direct kDamage restore bypasses AbsorbChance and the Orsimer healing spell drawback without per-hit spell overhead
@@ -164,7 +173,7 @@ namespace
 
     PRECISION_API::PreHitCallbackReturn OnPrecisionPreHit(const PRECISION_API::PrecisionHitData& a_hit)
     {
-        g_preHitAliveTarget = 0;
+        g_preHitAliveTarget.store(0, std::memory_order_relaxed);
         if (!Hub::IsReady()) return {};
 
         auto* aggressor = a_hit.attacker;
@@ -172,7 +181,7 @@ namespace
 
         auto* victim = a_hit.target ? a_hit.target->As<RE::Actor>() : nullptr;
         if (victim && victim != aggressor && !victim->IsDead()) {
-            g_preHitAliveTarget = victim->GetFormID();
+            g_preHitAliveTarget.store(victim->GetFormID(), std::memory_order_relaxed);
         }
         return {};
     }
@@ -180,8 +189,7 @@ namespace
     // Precision's figure is the engine's computed damage, not health removed, so an overkill still pays out in full (ersh1/Precision/src/PendingHit.cpp:213-231)
     void OnPrecisionHit(const PRECISION_API::PrecisionHitData& a_hit, const RE::HitData& a_hitData)
     {
-        const auto preHitAlive = g_preHitAliveTarget;
-        g_preHitAliveTarget = 0;
+        const auto preHitAlive = g_preHitAliveTarget.exchange(0, std::memory_order_relaxed);
 
         if (!Hub::IsReady()) return;
 
@@ -195,7 +203,7 @@ namespace
         const bool wasAlive = !victim->IsDead() || victim->GetFormID() == preHitAlive;
         if (!wasAlive) return;
 
-        ++g_precisionHits;
+        g_precisionHits.fetch_add(1, std::memory_order_relaxed);
 
         const bool powerAttack = a_hitData.flags.any(RE::HitData::Flag::kPowerAttack);
         HandleMeleeHit(aggressor, victim, powerAttack, true, a_hitData.totalDamage);
@@ -266,7 +274,7 @@ namespace Racials::Orsimer
 
     void OnGameLoaded()
     {
-        g_preHitAliveTarget = 0;
+        g_preHitAliveTarget.store(0, std::memory_order_relaxed);
         g_lastSwing = {};
     }
 
@@ -279,8 +287,8 @@ namespace Racials::Orsimer
     {
         // Reports once per fight on the first frame out of combat, a gap means Precision missed some hits
         if (g_precisionDriving && a_firstPeaceFrame && g_vanillaMeleeSeen > 0) {
-            logger::debug("bloodthirst driver: Precision {} of {} eligible melee hits", g_precisionHits,
-                          g_vanillaMeleeSeen);
+            logger::debug("bloodthirst driver: Precision {} of {} eligible melee hits",
+                          g_precisionHits.load(std::memory_order_relaxed), g_vanillaMeleeSeen);
         }
     }
 

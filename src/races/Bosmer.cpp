@@ -10,7 +10,7 @@ namespace
 {
     namespace Hub = Racials::Internal;
 
-    constexpr std::int32_t BOSMER_MAX_STACKS = 6;
+    constexpr std::int32_t BOSMER_MAX_STACKS = 4;
 
     struct Forms
     {

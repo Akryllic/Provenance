@@ -18,8 +18,8 @@ namespace Racials
     void ResolveExtraValues();
 
     /// @brief Clear the per-session state and re-attach the dodge sink. Call on kPostLoadGame and kNewGame.
-    /// @note None of this state belongs to a character, and the animation graph the sink was on is gone.
-    void OnGameLoaded();
+    /// @note Pass true on kNewGame so fresh characters sync base attributes if a late plugin overrode NPC_ Player.
+    void OnGameLoaded(bool a_newGame = false);
 
     /// @brief Pause tick work and clear the HUD while a save is loading or failing to load.
     void OnPreLoadGame();
@@ -100,7 +100,7 @@ namespace Racials
     /// @note When true the trickle is a share of the blow's damage; when false, of max Health.
     [[nodiscard]] bool PrecisionDriving();
 
-    /// @brief Share of a blow's damage returned at ten stacks, 0.0 to 1.0. Only meaningful while PrecisionDriving() is true.
+    /// @brief Share of a blow's damage returned at six stacks, 0.0 to 1.0. Only meaningful while PrecisionDriving() is true.
     [[nodiscard]] float BloodthirstDamageShare();
 
     /// @brief Shehai's timing. Owned by the DLL and stored in the INI rather than a GlobalVariable, because no record condition reads it, so a GLOB would cost a CK edit and buy nothing.

@@ -27,16 +27,16 @@ namespace
     // Load never seeds from it, so a vanilla race whose section is deleted falls to [Default] like any other.
     constexpr DefaultRaceSection DEFAULT_RACE_SECTIONS[] = {
         { "Default", { 10, 10, 10 } },
-        { "ArgonianRace", { 10, 5, 15 } },
-        { "BretonRace", { 5, 15, 10 } },
+        { "ArgonianRace", { 10, 8, 12 } },
+        { "BretonRace", { 9, 12, 9 } },
         { "DarkElfRace", { 10, 10, 10 } },
-        { "HighElfRace", { 5, 20, 5 } },
+        { "HighElfRace", { 8, 12, 10 } },
         { "ImperialRace", { 10, 10, 10 } },
-        { "KhajiitRace", { 10, 5, 15 } },
-        { "NordRace", { 15, 5, 10 } },
-        { "OrcRace", { 20, 5, 5 } },
-        { "RedguardRace", { 10, 5, 15 } },
-        { "WoodElfRace", { 10, 5, 15 } },
+        { "KhajiitRace", { 10, 8, 12 } },
+        { "NordRace", { 11, 8, 11 } },
+        { "OrcRace", { 12, 7, 11 } },
+        { "RedguardRace", { 10, 8, 12 } },
+        { "WoodElfRace", { 10, 8, 12 } },
     };
 
     Settings::AttributeGains g_defaultGains{};

@@ -77,11 +77,11 @@ namespace
         { Hud::Counter::kRiposte, "BretonRace", "Direnni Riposte", "DIRENNI RIPOSTE", "WARD RIPOSTE READY",
           ICON_GI_WHITE_TOWER, 3, 0, Rgb(138, 168, 242), Rgb(196, 156, 255), Rgb(112, 216, 255) },
         { Hud::Counter::kOathForged, "OrcRace", "Oath-Forged", "OATH-FORGED", "UNBROKEN PARIAH",
-          ICON_GI_ANVIL, 10, 0, Rgb(224, 154, 96), Rgb(240, 86, 58), Rgb(248, 196, 76) },
+          ICON_GI_ANVIL, 6, 0, Rgb(224, 154, 96), Rgb(240, 86, 58), Rgb(248, 196, 76) },
         { Hud::Counter::kShehai, "RedguardRace", "Ansei's Gambit", "ANSEI'S GAMBIT", "SHEHAI MANIFESTED",
           ICON_GI_CROSSED_SABRES, 3, 0, Rgb(236, 204, 132), Rgb(255, 232, 148), Rgb(108, 196, 255) },
         { Hud::Counter::kGreenPact, "WoodElfRace", "Green Pact", "GREEN PACT", "MARK OF THE HORN",
-          ICON_GI_STAG_HEAD, 6, 0, Rgb(152, 212, 118), Rgb(234, 210, 96), Rgb(212, 112, 72) },
+          ICON_GI_STAG_HEAD, 4, 0, Rgb(152, 212, 118), Rgb(234, 210, 96), Rgb(212, 112, 72) },
     } };
 
     // FLICK draws on its own thread, so the game thread packs each reading into one atomic and Draw never sees half of one

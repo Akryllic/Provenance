@@ -39,8 +39,6 @@ namespace
 
     bool g_castingOwnSpell{ false };
     bool g_checkOrphanedConvergence{ false };
-    bool g_checkSavedResonance{ false };
-    bool g_atMaxStacks{ false };
     std::chrono::steady_clock::time_point g_lastGain{};
     std::chrono::steady_clock::time_point g_reachedMaxAt{};
 
@@ -54,7 +52,7 @@ namespace
     const RE::EffectSetting* g_lastAppliedEffect{ nullptr };
     std::chrono::steady_clock::time_point g_lastAppliedAt{};
 
-    // The engine clears dual-cast state before TESSpellCastEvent fires, so hold onto the dual-cast spell from the tick before release
+    // FinishCastImpl clears dual-cast state before SpellCast fires, so CheckCast latches the active player dual-cast spell
     RE::MagicItem* g_latchedDualCastSpell{ nullptr };
 
     struct OwnCastGuard
@@ -96,45 +94,17 @@ namespace
         return false;
     }
 
-    // Check both the high process flag (lambdacdm1/DragonsongDLL/src/Hooks.cpp:18) and the hand casters (ersh1/OpenAnimationReplacer/src/Conditions.cpp:4868-4869)
-    [[nodiscard]] bool IsDualCasting(RE::Actor* a_actor)
+    // Check the hand casters' kDualCasting flag directly rather than HighProcessData::isDualCasting, which DualCastingFix leaves set across single-hand casts (ersh1/OpenAnimationReplacer/src/Conditions.cpp:4868-4869)
+    [[nodiscard]] bool HasLiveDualCast(RE::Actor* a_actor, const RE::MagicItem* a_magic)
     {
-        if (!a_actor) return false;
-        if (a_actor->IsDualCasting()) {
-            return true;
-        }
+        if (!a_actor || !a_magic) return false;
         for (const auto src : { RE::MagicSystem::CastingSource::kLeftHand, RE::MagicSystem::CastingSource::kRightHand }) {
-            if (auto* caster = a_actor->GetMagicCaster(src); caster && caster->GetIsDualCasting()) {
+            if (auto* caster = a_actor->GetMagicCaster(src);
+                caster && caster->GetIsDualCasting() && caster->currentSpell == a_magic) {
                 return true;
             }
         }
         return false;
-    }
-
-    [[nodiscard]] RE::MagicItem* ActiveDualCastSpell(RE::Actor* a_actor)
-    {
-        for (const auto src : { RE::MagicSystem::CastingSource::kLeftHand, RE::MagicSystem::CastingSource::kRightHand }) {
-            if (auto* caster = a_actor->GetMagicCaster(src); caster && caster->GetIsDualCasting() && caster->currentSpell) {
-                return caster->currentSpell;
-            }
-        }
-        for (const auto src : { RE::MagicSystem::CastingSource::kLeftHand, RE::MagicSystem::CastingSource::kRightHand }) {
-            if (auto* caster = a_actor->GetMagicCaster(src); caster && caster->currentSpell) {
-                return caster->currentSpell;
-            }
-        }
-        return nullptr;
-    }
-
-    void UpdateDualCastLatch(RE::Actor* a_player)
-    {
-        if (!IsDualCasting(a_player)) {
-            g_latchedDualCastSpell = nullptr;
-            return;
-        }
-        if (auto* spell = ActiveDualCastSpell(a_player)) {
-            g_latchedDualCastSpell = spell;
-        }
     }
 
     [[nodiscard]] bool ConsumeDualCast(RE::Actor* a_caster, const RE::MagicItem* a_magic)
@@ -142,23 +112,12 @@ namespace
         if (!a_magic || a_magic->GetSpellType() != RE::MagicSystem::SpellType::kSpell) {
             return false;
         }
-        const bool live = IsDualCasting(a_caster) && ActiveDualCastSpell(a_caster) == a_magic;
+        const bool live = HasLiveDualCast(a_caster, a_magic);
         const bool latched = g_latchedDualCastSpell == a_magic;
         if (latched) {
             g_latchedDualCastSpell = nullptr;
         }
         return live || latched;
-    }
-
-    [[nodiscard]] bool MagicHasEffect(const RE::MagicItem* a_magic, const RE::EffectSetting* a_effect)
-    {
-        if (!a_magic || !a_effect) return false;
-        for (const auto* item : a_magic->effects) {
-            if (item && item->baseEffect == a_effect) {
-                return true;
-            }
-        }
-        return false;
     }
 
     void ClearConvergence(RE::Actor* a_player, const char* a_why)
@@ -171,6 +130,7 @@ namespace
         g_convergenceHitReceived = false;
         g_convergenceHitElapsed = 0.0f;
         g_armedCheckAccum = 0.0f;
+        g_latchedDualCastSpell = nullptr;
 
         bool dispelled = false;
         if (a_player && g_forms.convergenceSpell && Hub::HasActiveEffectFrom(a_player, g_forms.convergenceSpell)) {
@@ -200,7 +160,6 @@ namespace
         const auto before = Hub::GetStacks(a_altmer, g_resonanceAV);
         Hub::BumpStacks(a_altmer, g_resonanceAV, ALTMER_MAX_STACKS, "Aetherial Resonance", a_why);
         const auto after = Hub::GetStacks(a_altmer, g_resonanceAV);
-        g_atMaxStacks = after >= ALTMER_MAX_STACKS;
         if (before < ALTMER_MAX_STACKS && after >= ALTMER_MAX_STACKS) {
             g_reachedMaxAt = now;
         }
@@ -224,7 +183,7 @@ namespace
     {
         const auto now = std::chrono::steady_clock::now();
         g_lastGain = now;
-        g_atMaxStacks = false;
+        g_latchedDualCastSpell = nullptr;
         Hub::SetStacks(a_altmer, g_resonanceAV, 0, ALTMER_MAX_STACKS, "Aetherial Resonance", a_why);
         RefundMagickaIfAboveFloor(a_altmer);
 
@@ -262,7 +221,7 @@ namespace
         if (!g_lastAppliedEffect) return false;
         const float since =
             std::chrono::duration<float>(std::chrono::steady_clock::now() - g_lastAppliedAt).count();
-        return since <= SYNC_APPLY_WINDOW && MagicHasEffect(a_magic, g_lastAppliedEffect);
+        return since <= SYNC_APPLY_WINDOW && Hub::MagicProducesEffect(a_magic, g_lastAppliedEffect);
     }
 }
 
@@ -299,8 +258,6 @@ namespace Racials::Altmer
     {
         g_castingOwnSpell = false;
         g_checkOrphanedConvergence = true;
-        g_checkSavedResonance = true;
-        g_atMaxStacks = false;
         g_lastGain = {};
         g_reachedMaxAt = {};
         g_convergedMagic = nullptr;
@@ -321,20 +278,8 @@ namespace Racials::Altmer
 
     void OnTick(RE::Actor* a_player, float a_delta)
     {
-        if (!a_player) return;
-        if (g_checkSavedResonance && a_player->Is3DLoaded()) {
-            g_checkSavedResonance = false;
-            g_atMaxStacks = g_resonanceAV != RE::ActorValue::kNone &&
-                            Hub::GetStacks(a_player, g_resonanceAV) >= ALTMER_MAX_STACKS;
-        }
-        if (!g_checkOrphanedConvergence && !g_atMaxStacks && !g_convergedMagic && !g_armedForNextCast) {
-            g_latchedDualCastSpell = nullptr;
+        if (!a_player || (!g_checkOrphanedConvergence && !g_convergedMagic && !g_armedForNextCast)) {
             return;
-        }
-        if (g_atMaxStacks) {
-            UpdateDualCastLatch(a_player);
-        } else {
-            g_latchedDualCastSpell = nullptr;
         }
         if (!g_forms.convergenceSpell) return;
         if (g_checkOrphanedConvergence) {
@@ -346,6 +291,7 @@ namespace Racials::Altmer
             }
         }
         if (!g_convergedMagic && !g_armedForNextCast) return;
+        if (auto* ui = RE::UI::GetSingleton(); ui && ui->GameIsPaused()) return;
 
         if (g_armedForNextCast) {
             g_armedCheckAccum += a_delta;
@@ -372,6 +318,29 @@ namespace Racials::Altmer
         }
     }
 
+    void OnCheckCast(RE::ActorMagicCaster* a_caster, RE::MagicItem* a_spell, bool a_dualCast, bool a_ok,
+                     bool a_useBaseValueForCost)
+    {
+        if (a_useBaseValueForCost || !a_caster || !a_caster->actor || a_caster->actor != Hub::Player()) return;
+        if (a_caster->castingSource != RE::MagicSystem::CastingSource::kLeftHand &&
+            a_caster->castingSource != RE::MagicSystem::CastingSource::kRightHand) {
+            return;
+        }
+        if (a_caster->flags.any(RE::ActorMagicCaster::Flags::kSkipCheckCast)) return;
+        // Idle cost queries run at State::kNone or while menus pause the game, so ignore them to preserve an in-flight latch
+        if (a_caster->state == RE::MagicCaster::State::kNone || !a_caster->currentSpell) return;
+        if (a_spell && a_spell != a_caster->currentSpell) return;
+        if (auto* ui = RE::UI::GetSingleton(); ui && ui->GameIsPaused()) return;
+
+        // UpdateImpl passes a_spell == nullptr and lets CheckCast read GetIsDualCasting itself
+        const bool dual = (a_spell ? a_dualCast : true) && a_caster->GetIsDualCasting();
+        if (a_ok && dual) {
+            g_latchedDualCastSpell = a_caster->currentSpell;
+        } else if (!dual) {
+            g_latchedDualCastSpell = nullptr;
+        }
+    }
+
     bool HasDecayingStacks(RE::Actor* a_player)
     {
         return Hub::GetStacks(a_player, g_resonanceAV) > 0;
@@ -381,9 +350,7 @@ namespace Racials::Altmer
     {
         const auto stacks = Hub::GetStacks(a_player, g_resonanceAV);
         if (stacks > 0) {
-            const auto next = stacks - 1;
-            g_atMaxStacks = next >= ALTMER_MAX_STACKS;
-            Hub::SetStacks(a_player, g_resonanceAV, next, ALTMER_MAX_STACKS, "Aetherial Resonance",
+            Hub::SetStacks(a_player, g_resonanceAV, stacks - 1, ALTMER_MAX_STACKS, "Aetherial Resonance",
                            "cooling out of combat");
         }
     }
@@ -391,7 +358,7 @@ namespace Racials::Altmer
     void OnLeaveCombat(RE::Actor* a_actor)
     {
         if (a_actor == Hub::Player()) {
-            g_atMaxStacks = false;
+            g_latchedDualCastSpell = nullptr;
         }
         Hub::SetStacks(a_actor, g_resonanceAV, 0, ALTMER_MAX_STACKS, "Aetherial Resonance", "left combat");
     }
@@ -399,6 +366,10 @@ namespace Racials::Altmer
     void OnHitDealt(const Internal::HitContext& a_hit)
     {
         if (g_castingOwnSpell || !a_hit.byPlayer || !a_hit.liveVictim) return;
+        if (g_convergedMagic && !g_convergenceHitReceived && Hub::MagicMatchesHitSource(g_convergedMagic, a_hit.source)) {
+            g_convergenceHitReceived = true;
+            g_convergenceHitElapsed = 0.0f;
+        }
         if (!a_hit.powerAttack || !a_hit.weapon || !a_hit.weapon->IsBound()) return;
         if (!Hub::HasPerk(a_hit.aggressor, g_forms.perk)) return;
 
@@ -466,12 +437,14 @@ namespace Racials::Altmer
         if (!Hub::HasPerk(a_apply.caster, g_forms.perk)) return;
 
         const auto now = std::chrono::steady_clock::now();
-        g_lastAppliedEffect = a_apply.effect;
-        g_lastAppliedAt = now;
-
-        if (g_convergedMagic && !g_convergenceHitReceived && MagicHasEffect(g_convergedMagic, a_apply.effect)) {
-            g_convergenceHitReceived = true;
-            g_convergenceHitElapsed = 0.0f;
+        if (a_apply.target != a_apply.caster) {
+            g_lastAppliedEffect = a_apply.effect;
+            g_lastAppliedAt = now;
+            if (g_convergedMagic && !g_convergenceHitReceived &&
+                Hub::MagicProducesEffect(g_convergedMagic, a_apply.effect)) {
+                g_convergenceHitReceived = true;
+                g_convergenceHitElapsed = 0.0f;
+            }
         }
     }
 
@@ -507,7 +480,6 @@ namespace Racials::Altmer
     {
         if (auto* player = Hub::Player()) {
             ClearConvergence(player, "debug stack override");
-            g_atMaxStacks = a_value >= ALTMER_MAX_STACKS;
             if (a_value >= ALTMER_MAX_STACKS) {
                 g_reachedMaxAt = {};
             }

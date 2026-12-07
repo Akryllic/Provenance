@@ -4,47 +4,46 @@ A race overhaul for Skyrim SE/AE (1.5.97, 1.6.1170, and 1.7.104). Light plugin (
 
 Author: Apodeictic
 
-[Interactive Race Explorer](https://akryllic.github.io/Provenance/) | [GitHub Wiki](https://github.com/Akryllic/Provenance/wiki)
+[Interactive Race Explorer](https://akryllic.github.io/Provenance/)
 
-Every race trades a strength for a weakness, and each has an ability that answers its own drawback.
-Most of the behaviour that used to live in Papyrus now runs in C++.
+Every race trades a strength for a weakness, and each has a reactive ability that answers its own drawback.
+All active combat loops, counters, timers, menus, and HUD rendering run natively in C++ and record conditions with zero Papyrus polling.
 
 ## What it does
 
-- **Per-race attribute gains on level up.** Vanilla gives +10 of whichever attribute you pick. Each
-  race gets its own spread instead.
-- **Racial passives and drawbacks**, on records rather than scripts wherever the engine allows it. One
-  toggle turns every drawback off, and drawbacks can be halved and overcome through skill and perk mastery.
-- **Triggered racial abilities.** No Powers menu. You do something in ordinary play and the ability
-  answers.
-- **Racial counter HUD** and **in-game configuration** through FLICK, on My Bloodline,
-  Gameplay & Balance, Level-Up Attributes, and Diagnostics pages. Menu edits write straight back to the
-  INI so a modlist author can configure a list in game and ship the result.
-- **The Green Pact.** A Bosmer cannot harvest plants, and the refusal shows on the crosshair before
-  you press rather than after.
+- **Ten reactive racial kits.** No Greater Powers and no Powers menu. Abilities trigger directly from combat cadence, spell absorption, stealth pounces, stance combos, and crisis thresholds.
+- **Earned drawback mastery.** Every racial weakness starts as a real early-game constraint, halves and clears through base skill or perk mastery, or turns off cleanly via `RacialDrawbacks = 0` while leaving all racial positives active.
+- **Per-race attribute growth & NPC isolation.** Playable `RACE` records stay at `50/50/50` so humanoid NPCs keep vanilla pools, while the player starts from `Player (00000007)` offsets (`+40/+10/+40`) plus `Apo_Prov_Core_PlayerStatsAb` (reconciled in memory on load and new game so Quick Start and Alternate Start mods keep their outfits and inventories). Each race receives a bounded 30-point level-up spread and survival-scaled Carry Weight (`150` to `200` living, `+15` vampire), with `ReconcileSurvivalCarryWeight = 1` deduplicating flat Survival Mode Carry Weight penalties.
+- **Racial counter HUD & in-game configuration** through FLICK (`1.8+`), across **My Bloodline**, **Gameplay & Balance**, **Level-Up Attributes**, and **Diagnostics** pages. Menu edits write straight back to `Data/SKSE/Plugins/Provenance.ini`.
+- **The Green Pact.** Blocks Bosmer plant harvesting and woodcutting across `TESFlora`, `TESObjectTREE`, `TESObjectACTI`, `TESFurniture`, and `TESObjectREFR::ActivateRef` without breaking Invisibility, unwraps leveled-list (`LVLI`) produce up to 4 levels deep, spares quest-essential flora, clears standing-tree crosshair prompts silently while keeping warnings on harvestable plants and chopping blocks, ships `Data/Provenance_FLM.ini` for FormList Manipulator, and exports `Provenance_IsGreenPactForbidden` for external prompt DLLs.
 
 ## Requirements
 
-- SKSE
+- SKSE64
 - Address Library for SKSE Plugins
-- powerofthree's Tweaks, for editor ID lookup at runtime
+- powerofthree's Tweaks, for runtime EditorID lookup
 - Actor Value Generator, for per-actor stacking counters
-- FLICK, optional. Adds the in-game settings menu, My Bloodline card, and racial counter HUD; without it
-  everything still works via INI
-- Paths of Empyrean, optional. Install the bundled `Provenance - Paths of Empyrean.esp` ESL patch so
-  drawback mastery exits target PoE perks instead of vanilla perks and skills
-- Precision, optional. With it Bloodthirst scales on the damage a blow deals rather than on max health
-- Core Impact Framework, optional. Layers Orsimer Bloodthirst gore audio onto melee hits via `HM_Bloodthirst.json`
-- TK Dodge RE (with TK Dodge Addon), optional. Lets combat dodges build Khajiit and Redguard stacks
-- Woodcutting Tweaks, optional. Extends Bosmer Green Pact refusals to trees in `ANDR_ChoppableTreeList`
+- FLICK (`1.8+`), optional. Adds the F7 settings menu, My Bloodline card, and racial counter HUD; without it everything runs via `Provenance.ini`
+- FormList Manipulator (FLM), optional. Loads bundled `Data/Provenance_FLM.ini` (`26` plugin-guarded filters covering `868` flora, tree, ingredient, and food forms across WardenWood, Nature of the Wild Lands, Creation Club, Extended Cut: Saints and Seducers, and world overhauls; inert when FLM is absent)
+- Paths of Empyrean 1.5, optional. Supported via `Provenance - Paths of Empyrean.esp` in the FOMOD
+- SimonRim Suite, optional. Auto-detected in the FOMOD via `9` modular ESL patches covering **Adamant** & **Mysticism**, **Hand to Hand** (with automatic non-brawler skill remaps), **Apprentice** (Simon's Cut and Standard `app_traits.json` variants plus `+50` H/M/S `Versatile` trait bloodline swap), **Scion**, **Stormcrown**, and **Gourmet**
+- Precision, optional. Scales Orsimer Bloodthirst off computed blow damage (capped at `1.25x` the max-Health share) instead of max Health
+- Core Impact Framework, optional. Layers Orsimer Bloodthirst gore impact audio onto melee hits via `HM_Bloodthirst.json`
+- TK Dodge RE (with TK Dodge RE Addon), optional. Feeds combat dodges into Redguard and Khajiit counters and applies Redguard's `25%` dodge cost reduction; when TK Dodge RE is absent, Redguard weapon bashes/blocks and Khajiit bashes/sprinting strikes feed stacks natively
+- Woodcutting Tweaks, optional. Extends Bosmer Green Pact refusals to trees in `ANDR_ChoppableTreeList` and `ANDR_TreeLog_MISC`
 
-## Configuration
+## Configuration & Cross-DLL Interop
 
 `Data/SKSE/Plugins/Provenance.ini`.
 
-`[Settings]` holds what a new game starts each menu option at. Changing an option in game writes back
-to the INI. `[Default]` covers any race the file does not name, including modded ones, and adding a
-section named after a race's EditorID makes it appear on the Level-Up Attributes page at the next load.
+`[Settings]` holds the defaults applied to new games (or every load when `ForceOnLoad = 1`), `[GreenPact]` configures harvest notifications and `ExtraForbiddenForms`, and `[Default]` plus per-race `[<RaceEditorID>]` sections define level-up attribute spreads (adding any modded race's EditorID section exposes it on the FLICK **Level-Up Attributes** page on the next launch).
+
+External SKSE prompt and HUD plugins can query Bosmer Green Pact blocks on the game thread without linking an import library:
+
+```cpp
+using IsGreenPactForbidden_t = bool(__cdecl*)(RE::TESObjectREFR*);
+// Resolve "Provenance_IsGreenPactForbidden" via GetModuleHandleW(L"Provenance.dll") + GetProcAddress.
+```
 
 ## Building
 
@@ -53,7 +52,7 @@ cmake --preset release
 cmake --build build/release
 ```
 
-Needs CMake, vcpkg with `VCPKG_ROOT` set, and CommonLibSSE-NG with `COMMONLIB_SSE_FOLDER` set.
+Needs CMake, vcpkg with `VCPKG_ROOT` set, and CommonLibSSE-NG (`v19.0.0+`) with `COMMONLIB_SSE_FOLDER` set.
 
 ## License
 
@@ -70,4 +69,5 @@ The bundled Actor Value Generator header is Apache-2.0, whose notice stands.
 - [NoahBoddie](https://www.nexusmods.com/skyrimspecialedition/mods/84743) for Actor Value Generator
 - [Fuzzlesz](https://www.nexusmods.com/skyrimspecialedition/mods/181603) for FLICK
 - [Ersh](https://www.nexusmods.com/skyrimspecialedition/mods/72347) for Precision
+- [Seb263](https://www.nexusmods.com/skyrimspecialedition/mods/148388) for [Core Impact Framework](https://www.nexusmods.com/skyrimspecialedition/mods/146873) and Bloodthirst gore impact audio from Sanguine Symphony, used under its asset-use terms
 - [Chequered Ink](https://www.dafont.com/arcane-nine.font) for the Arcane Nine typeface (100% Free), pre-baked as a raster HUD glyph atlas

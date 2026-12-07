@@ -29,6 +29,7 @@ namespace
 
     constexpr std::int32_t BRETON_MAX_STACKS = 3;
     constexpr float RIPOSTE_DURATION = 6.0f;
+    constexpr float RIPOSTE_DECAY_STEP = 2.0f;
     constexpr float SILENCE_DURATION = 2.0f;
 
     // One incoming spell or multi-effect spell should only build one stack
@@ -71,6 +72,7 @@ namespace
     std::uint64_t g_sessionId{ 0 };
 
     float g_stackRemaining{ 0.0f };
+    float g_stackTimerMax{ RIPOSTE_DURATION };
     float g_carryRemaining{ 0.0f };
 
     std::chrono::steady_clock::time_point g_lastGain{};
@@ -88,11 +90,8 @@ namespace
     };
 
     using CheckAbsorb_t = bool (*)(RE::MagicTarget*, RE::Actor*, RE::MagicItem*, const RE::Effect*);
-    using CheckCast_t = bool (*)(RE::ActorMagicCaster*, RE::MagicItem*, bool, float*,
-                                 RE::MagicSystem::CannotCastReason*, bool);
 
     REL::Relocation<CheckAbsorb_t> g_checkAbsorb;
-    REL::Relocation<CheckCast_t> g_checkCast;
 
     [[nodiscard]] bool IsOwnEffect(const RE::EffectSetting* a_effect)
     {
@@ -214,6 +213,7 @@ namespace
 
         const auto before = Hub::GetStacks(a_breton, g_riposteAV);
         g_stackRemaining = RIPOSTE_DURATION;
+        g_stackTimerMax = RIPOSTE_DURATION;
         g_stackTimerArmed = true;
 
         if (before < BRETON_MAX_STACKS) {
@@ -229,6 +229,7 @@ namespace
         Hub::SetStacks(a_breton, g_riposteAV, 0, BRETON_MAX_STACKS, "Direnni Riposte",
                        "spent on Lion's Counter-Seal");
         g_stackRemaining = 0.0f;
+        g_stackTimerMax = RIPOSTE_DURATION;
         g_stackTimerArmed = false;
 
         const bool liveTarget = a_victim && !a_victim->IsDead();
@@ -350,23 +351,6 @@ namespace
         BuildRiposteStack(victim, "innate Spell Absorption");
         return absorbed;
     }
-
-    // ActorMagicCaster vtable slot 0x0A blocks silenced targets from starting or continuing casts (Styyx1/STweaks-Rewrite/src/hooks.h:118)
-    bool HookCheckCast(RE::ActorMagicCaster* a_this, RE::MagicItem* a_spell, bool a_dualCast, float* a_effectStrength,
-                       RE::MagicSystem::CannotCastReason* a_reason, bool a_useBaseValueForCost)
-    {
-        if (Hub::IsReady() && a_this && a_this->actor &&
-            !a_this->flags.any(RE::ActorMagicCaster::Flags::kSkipCheckCast)) {
-            auto* spell = a_spell ? a_spell : a_this->currentSpell;
-            if (spell && IsSilencedSpellType(spell->GetSpellType()) && IsActorSilenced(a_this->actor)) {
-                if (a_reason) {
-                    *a_reason = RE::MagicSystem::CannotCastReason::kOK;
-                }
-                return false;
-            }
-        }
-        return g_checkCast(a_this, a_spell, a_dualCast, a_effectStrength, a_reason, a_useBaseValueForCost);
-    }
 }
 
 namespace Racials::Breton
@@ -423,11 +407,24 @@ namespace Racials::Breton
             REL::Relocation<std::uintptr_t> magicTargetVtbl{ RE::PlayerCharacter::VTABLE[4] };
             g_checkAbsorb = magicTargetVtbl.write_vfunc(0x0B, HookCheckAbsorb);
 
-            REL::Relocation<std::uintptr_t> casterVtbl{ RE::ActorMagicCaster::VTABLE[0] };
-            g_checkCast = casterVtbl.write_vfunc(0x0A, HookCheckCast);
-
-            logger::info("Racials: Breton ward sink and vtable hooks registered (CheckAbsorb, CheckCast).");
+            logger::info("Racials: Breton ward sink and CheckAbsorb vtable hook registered.");
         }
+    }
+
+    bool ShouldRefuseCast(RE::ActorMagicCaster* a_caster, RE::MagicItem* a_spell,
+                          RE::MagicSystem::CannotCastReason* a_reason)
+    {
+        if (!a_caster || !a_caster->actor || a_caster->flags.any(RE::ActorMagicCaster::Flags::kSkipCheckCast)) {
+            return false;
+        }
+        auto* spell = a_spell ? a_spell : a_caster->currentSpell;
+        if (!spell || !IsSilencedSpellType(spell->GetSpellType()) || !IsActorSilenced(a_caster->actor)) {
+            return false;
+        }
+        if (a_reason) {
+            *a_reason = RE::MagicSystem::CannotCastReason::kOK;
+        }
+        return true;
     }
 
     void OnGameLoaded()
@@ -440,6 +437,7 @@ namespace Racials::Breton
         g_stackTimerArmed = false;
         g_carryActive = false;
         g_stackRemaining = 0.0f;
+        g_stackTimerMax = RIPOSTE_DURATION;
         g_carryRemaining = 0.0f;
         g_lastGain = {};
 
@@ -482,6 +480,7 @@ namespace Racials::Breton
             if (!g_stackTimerArmed && g_riposteAV != RE::ActorValue::kNone &&
                 Hub::GetStacks(a_player, g_riposteAV) > 0) {
                 g_stackRemaining = RIPOSTE_DURATION;
+                g_stackTimerMax = RIPOSTE_DURATION;
                 g_stackTimerArmed = true;
             }
         }
@@ -501,9 +500,19 @@ namespace Racials::Breton
 
         g_stackRemaining -= dt;
         if (g_stackRemaining <= 0.0f) {
-            g_stackRemaining = 0.0f;
-            g_stackTimerArmed = false;
-            Hub::SetStacks(a_player, g_riposteAV, 0, BRETON_MAX_STACKS, "Direnni Riposte", "expired after 6s");
+            const auto cur = Hub::GetStacks(a_player, g_riposteAV);
+            if (cur > 1) {
+                g_stackRemaining = RIPOSTE_DECAY_STEP;
+                g_stackTimerMax = RIPOSTE_DECAY_STEP;
+                Hub::SetStacks(a_player, g_riposteAV, cur - 1, BRETON_MAX_STACKS, "Direnni Riposte",
+                               "stepped decay");
+            } else {
+                g_stackRemaining = 0.0f;
+                g_stackTimerMax = RIPOSTE_DURATION;
+                g_stackTimerArmed = false;
+                Hub::SetStacks(a_player, g_riposteAV, 0, BRETON_MAX_STACKS, "Direnni Riposte",
+                               "expired");
+            }
         }
     }
 
@@ -590,7 +599,8 @@ namespace Racials::Breton
 
         if (a_out.value > 0 && g_stackTimerArmed) {
             a_out.ticking = true;
-            a_out.timerFrac = std::clamp(g_stackRemaining / RIPOSTE_DURATION, 0.0f, 1.0f);
+            const float denom = g_stackTimerMax > 0.0f ? g_stackTimerMax : RIPOSTE_DURATION;
+            a_out.timerFrac = std::clamp(g_stackRemaining / denom, 0.0f, 1.0f);
         }
         return true;
     }
@@ -610,9 +620,11 @@ namespace Racials::Breton
         if (auto* player = Hub::Player()) {
             if (a_value > 0) {
                 g_stackRemaining = RIPOSTE_DURATION;
+                g_stackTimerMax = RIPOSTE_DURATION;
                 g_stackTimerArmed = true;
             } else {
                 g_stackRemaining = 0.0f;
+                g_stackTimerMax = RIPOSTE_DURATION;
                 g_stackTimerArmed = false;
             }
             Hub::SetStacks(player, g_riposteAV, a_value, BRETON_MAX_STACKS, "Direnni Riposte",

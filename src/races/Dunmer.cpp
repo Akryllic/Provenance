@@ -107,18 +107,26 @@ namespace
                 hasFire = true;
             }
         }
-        return isDestruction && hasFire;
-    }
-
-    [[nodiscard]] bool MagicHasEffect(const RE::MagicItem* a_magic, const RE::EffectSetting* a_effect)
-    {
-        if (!a_magic || !a_effect) return false;
-        for (const auto* item : a_magic->effects) {
-            if (item && item->baseEffect == a_effect) {
-                return true;
+        if (isDestruction && !hasFire && g_forms.magicDamageFire) {
+            const auto explosionHasFire = [](const RE::BGSExplosion* a_exp, RE::BGSKeyword* a_fireKw) {
+                if (!a_exp || !a_exp->formEnchanting) return false;
+                for (const auto* sub : a_exp->formEnchanting->effects) {
+                    if (sub && sub->baseEffect && sub->baseEffect->HasKeyword(a_fireKw)) return true;
+                }
+                return false;
+            };
+            for (const auto* effect : a_magic->effects) {
+                const auto* base = effect ? effect->baseEffect : nullptr;
+                if (!base) continue;
+                if (explosionHasFire(base->data.explosion, g_forms.magicDamageFire) ||
+                    (base->data.projectileBase &&
+                     explosionHasFire(base->data.projectileBase->data.explosionType, g_forms.magicDamageFire))) {
+                    hasFire = true;
+                    break;
+                }
             }
         }
-        return false;
+        return isDestruction && hasFire;
     }
 
     [[nodiscard]] bool IsRightHandBlade(RE::Actor* a_actor, const RE::TESObjectWEAP* a_hitWeapon)
@@ -276,7 +284,6 @@ namespace
     void TryVelothsPyre(RE::Actor* a_player)
     {
         if (g_pyreUsedThisFight || !g_forms.pyreSpells[0]) return;
-        if (!Menu::RacialNegativesEnabled()) return;
         const float threshold = Menu::PyreHealthThreshold();
         if (threshold <= 0.0f) return;
         if (Hub::GetActorValuePercentage(a_player, RE::ActorValue::kHealth) >= threshold) return;
@@ -390,6 +397,7 @@ namespace Racials::Dunmer
         }
 
         if (!g_carryMagic) return;
+        if (auto* ui = RE::UI::GetSingleton(); ui && ui->GameIsPaused()) return;
 
         g_carryElapsed += a_delta;
         if (g_carryHitReceived) {
@@ -440,8 +448,12 @@ namespace Racials::Dunmer
 
     void OnHitDealt(const Internal::HitContext& a_hit)
     {
-        if (g_castingOwnSpell || !a_hit.byPlayer || !a_hit.liveVictim || a_hit.bashed) return;
-        if (!IsRightHandBlade(a_hit.aggressor, a_hit.weapon)) return;
+        if (g_castingOwnSpell || !a_hit.byPlayer || !a_hit.liveVictim) return;
+        if (g_carryMagic && !g_carryHitReceived && Hub::MagicMatchesHitSource(g_carryMagic, a_hit.source)) {
+            g_carryHitReceived = true;
+            g_carryHitElapsed = 0.0f;
+        }
+        if (a_hit.bashed || !IsRightHandBlade(a_hit.aggressor, a_hit.weapon)) return;
         if (!Hub::HasPerk(a_hit.aggressor, g_forms.perk)) return;
 
         TryAshBrandHit(a_hit.aggressor, a_hit.victim);
@@ -463,8 +475,6 @@ namespace Racials::Dunmer
         if (currentTier <= 0) return;
 
         Hub::TriggerOnryoDread(a_player);
-
-        if (!Menu::RacialNegativesEnabled()) return;
 
         auto* current = PyreSpellForTier(currentTier);
         const std::int32_t nextTier = std::min(currentTier + 1, PYRE_MAX_TIER);
@@ -502,10 +512,10 @@ namespace Racials::Dunmer
     void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply)
     {
         if (g_castingOwnSpell || !a_apply.casterIsPlayer || !a_apply.effect) return;
-        if (!g_carryMagic || g_carryHitReceived) return;
+        if (a_apply.target == a_apply.caster || !g_carryMagic || g_carryHitReceived) return;
         if (!Hub::HasPerk(a_apply.caster, g_forms.perk)) return;
 
-        if (MagicHasEffect(g_carryMagic, a_apply.effect)) {
+        if (Hub::MagicProducesEffect(g_carryMagic, a_apply.effect)) {
             g_carryHitReceived = true;
             g_carryHitElapsed = 0.0f;
         }

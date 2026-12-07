@@ -21,6 +21,9 @@ namespace
     // How long after a dodge a strike still counts as a roll-strike
     constexpr float ROLL_STRIKE_WINDOW = 2.0f;
 
+    // Cooldown for the non-TK-Dodge bash or sprint-attack evade fallback so sprint tapping cannot farm stacks
+    constexpr float FALLBACK_EVADE_COOLDOWN = 1.5f;
+
     // How close a hit and a dying event have to be to count as the same killing blow
     constexpr float BLOW_PAIR_WINDOW = 0.25f;
     constexpr std::size_t MAX_TRACKED_VICTIMS = 16;
@@ -39,6 +42,7 @@ namespace
         RE::SpellItem* arteryDamageSpell{ nullptr };
         RE::SpellItem* arteryStaggerSpell{ nullptr };
         RE::BGSKeyword* poeWeapBleed{ nullptr };
+        RE::BGSKeyword* simonrimBleed{ nullptr };
     };
 
     Forms g_forms;
@@ -50,6 +54,7 @@ namespace
     bool g_arteryRendKilled{ false };
     std::chrono::steady_clock::time_point g_lastDodgeAt{};
     std::chrono::steady_clock::time_point g_lastDodgeGain{};
+    std::chrono::steady_clock::time_point g_lastFallbackEvadeAt{};
     std::chrono::steady_clock::time_point g_lastSwingGain{};
     std::chrono::steady_clock::time_point g_lastPounceAt{};
     std::chrono::steady_clock::time_point g_reachedMaxAt{};
@@ -111,6 +116,26 @@ namespace
         return a_weapon->IsHandToHandMelee() || a_weapon->IsOneHandedDagger();
     }
 
+    [[nodiscard]] bool IsSprintStrike(RE::Actor* a_actor)
+    {
+        if (!a_actor) return false;
+        if (const auto* actorState = a_actor->AsActorState(); actorState && actorState->IsSprinting()) {
+            return true;
+        }
+        // Havok clears IsSprinting before TESHitEvent fires on sprint lunges, so read attackData directly (ersh1/OpenAnimationReplacer/src/Conditions.cpp:3908)
+        if (auto* high = Hub::VoiceBlock(a_actor); high && high->attackData) {
+            if (high->attackData->data.flags.any(RE::AttackData::AttackFlag::kChargeAttack)) {
+                return true;
+            }
+            const std::string_view eventName{ high->attackData->event.c_str() };
+            if (eventName.find("Sprint") != std::string_view::npos ||
+                eventName.find("sprint") != std::string_view::npos) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     [[nodiscard]] bool RollStrikeWindowOpen(std::chrono::steady_clock::time_point a_now)
     {
         if (g_lastDodgeAt == std::chrono::steady_clock::time_point{}) return false;
@@ -123,10 +148,15 @@ namespace
         if (g_forms.bleedSpell && Hub::HasActiveEffectFrom(a_victim, g_forms.bleedSpell)) {
             return true;
         }
-        if (g_forms.poeWeapBleed) {
+        if (g_forms.poeWeapBleed || g_forms.simonrimBleed) {
             if (auto* magicTarget = a_victim->AsMagicTarget()) {
                 RE::MagicItem* ignored{ nullptr };
-                if (magicTarget->HasMagicEffectWithKeyword(g_forms.poeWeapBleed, std::addressof(ignored))) {
+                if (g_forms.poeWeapBleed &&
+                    magicTarget->HasMagicEffectWithKeyword(g_forms.poeWeapBleed, std::addressof(ignored))) {
+                    return true;
+                }
+                if (g_forms.simonrimBleed &&
+                    magicTarget->HasMagicEffectWithKeyword(g_forms.simonrimBleed, std::addressof(ignored))) {
                     return true;
                 }
             }
@@ -227,8 +257,9 @@ namespace Racials::Khajiit
         g_forms.arteryStaggerSpell =
             Hub::Resolve<RE::SpellItem>("Apo_Prov_Khajiit_ArteryRendStaggerSpell", 0xB0F, Hub::AB_PLUGIN);
 
-        // Optional, lets Paths of Empyrean bleeds count for Artery Rend too
+        // Optional keywords so Paths of Empyrean and Adamant weapon bleeds count for Artery Rend too
         g_forms.poeWeapBleed = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("PoE_K_WeapBleed");
+        g_forms.simonrimBleed = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("MAG_MagicDamageBleed");
     }
 
     bool ResolveExtraValues(bool a_avgPresent)
@@ -253,6 +284,7 @@ namespace Racials::Khajiit
         g_arteryRendKilled = false;
         g_lastDodgeAt = {};
         g_lastDodgeGain = {};
+        g_lastFallbackEvadeAt = {};
         g_lastSwingGain = {};
         g_lastPounceAt = {};
         g_reachedMaxAt = {};
@@ -307,10 +339,26 @@ namespace Racials::Khajiit
     void OnHitDealt(const Internal::HitContext& a_hit)
     {
         if (g_castingOwnSpell || !a_hit.byPlayer || !a_hit.victim || a_hit.victim == a_hit.aggressor) return;
-        if (!a_hit.weapon || a_hit.bashed) return;
         if (!Hub::HasPerk(a_hit.aggressor, g_forms.perk)) return;
 
         const auto now = std::chrono::steady_clock::now();
+        if (a_hit.bashed) {
+            if (!Hub::IsTkDodgeInstalled() && a_hit.liveVictim && a_hit.aggressor->IsInCombat() &&
+                g_lunarAV != RE::ActorValue::kNone) {
+                g_lastDodgeAt = now;
+                const bool ready = g_lastFallbackEvadeAt == std::chrono::steady_clock::time_point{} ||
+                                   std::chrono::duration<float>(now - g_lastFallbackEvadeAt).count() >=
+                                       FALLBACK_EVADE_COOLDOWN;
+                if (ready) {
+                    g_lastFallbackEvadeAt = now;
+                    AddStacks(a_hit.aggressor, 1, "fallback bash evade");
+                }
+            }
+            return;
+        }
+        if (!a_hit.weapon) return;
+
+        const bool sprintStrike = !Hub::IsTkDodgeInstalled() && IsSprintStrike(a_hit.aggressor);
         const auto victimId = a_hit.victim->GetFormID();
 
         // One-shot kills can fire TESDeathEvent before TESHitEvent, so catch fresh kills here without counting corpses
@@ -324,13 +372,15 @@ namespace Racials::Khajiit
                 return;
             }
             if (IsKhajiitWeapon(a_hit.weapon) && g_lunarAV != RE::ActorValue::kNone &&
-                (a_hit.powerAttack || RollStrikeWindowOpen(now)) &&
+                (a_hit.powerAttack || RollStrikeWindowOpen(now) || sprintStrike) &&
                 Hub::GetStacks(a_hit.aggressor, g_lunarAV) >= KHAJIIT_MAX_STACKS && IsTargetBleeding(a_hit.victim)) {
                 const bool afterMax = g_reachedMaxAt == std::chrono::steady_clock::time_point{} ||
                                       std::chrono::duration<float>(now - g_reachedMaxAt).count() >= KHAJIIT_SWING_GAP;
                 if (afterMax) {
                     UnleashArteryRend(a_hit.aggressor, a_hit.victim,
-                                      a_hit.powerAttack ? "lethal power attack" : "lethal roll-strike", true);
+                                      a_hit.powerAttack ? "lethal power attack"
+                                                        : (sprintStrike ? "lethal sprint-strike" : "lethal roll-strike"),
+                                      true);
                 }
             }
             return;
@@ -354,7 +404,7 @@ namespace Racials::Khajiit
 
         if (khajiitWeapon && g_lunarAV != RE::ActorValue::kNone) {
             const auto stacks = Hub::GetStacks(a_hit.aggressor, g_lunarAV);
-            const bool isRollStrike = RollStrikeWindowOpen(now);
+            const bool isRollStrike = RollStrikeWindowOpen(now) || sprintStrike;
             if ((a_hit.powerAttack || isRollStrike) && stacks >= KHAJIIT_MAX_STACKS && IsTargetBleeding(a_hit.victim)) {
                 bool deferred = false;
                 if (g_reachedMaxAt != std::chrono::steady_clock::time_point{}) {
@@ -365,7 +415,9 @@ namespace Racials::Khajiit
                     }
                 }
                 if (!deferred) {
-                    UnleashArteryRend(a_hit.aggressor, a_hit.victim, a_hit.powerAttack ? "power attack" : "roll-strike",
+                    UnleashArteryRend(a_hit.aggressor, a_hit.victim,
+                                      a_hit.powerAttack ? "power attack"
+                                                        : (sprintStrike ? "sprint-strike" : "roll-strike"),
                                       false);
                     return;
                 }
@@ -390,11 +442,25 @@ namespace Racials::Khajiit
             }
             g_lastSwingGain = now;
 
+            std::int32_t gain = 1;
+            const char* reason = "strike landed";
+            if (sprintStrike) {
+                g_lastDodgeAt = now;
+                const bool ready = g_lastFallbackEvadeAt == std::chrono::steady_clock::time_point{} ||
+                                   std::chrono::duration<float>(now - g_lastFallbackEvadeAt).count() >=
+                                       FALLBACK_EVADE_COOLDOWN;
+                if (ready) {
+                    g_lastFallbackEvadeAt = now;
+                    gain = 2;
+                    reason = "fallback sprint-strike";
+                }
+            }
+
             const auto before = Hub::GetStacks(a_hit.aggressor, g_lunarAV);
-            if (before < KHAJIIT_MAX_STACKS && before + 1 >= KHAJIIT_MAX_STACKS) {
+            if (before < KHAJIIT_MAX_STACKS && before + gain >= KHAJIIT_MAX_STACKS) {
                 g_reachedMaxAt = now;
             }
-            AddStacks(a_hit.aggressor, 1, "strike landed");
+            AddStacks(a_hit.aggressor, gain, reason);
         }
     }
 

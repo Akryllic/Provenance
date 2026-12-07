@@ -18,6 +18,11 @@ namespace MenuDetail
     inline constexpr std::string_view AB_PLUGIN = "Provenance.esp";
     inline constexpr std::string_view POE_PLUGIN = "PathsOfEmpyrean.esp";
     inline constexpr std::string_view POE_PATCH_PLUGIN = "Provenance - Paths of Empyrean.esp";
+    inline constexpr std::string_view ADAMANT_PLUGIN = "Adamant.esp";
+    inline constexpr std::string_view ADAMANT_PATCH_PLUGIN = "Provenance - Adamant.esp";
+    inline constexpr std::string_view HANDTOHAND_PLUGIN = "HandtoHand.esp";
+    inline constexpr std::string_view HANDTOHAND_PATCH_PLUGIN = "Provenance - Hand to Hand.esp";
+    inline constexpr std::string_view APPRENTICE_PATCH_PLUGIN = "Provenance - Apprentice.esp";
 
     inline constexpr std::string_view GLOBAL_RACIAL_NEGATIVES = "Apo_Prov_Core_RacialNegativesSetting";
     inline constexpr std::string_view GLOBAL_DRAWBACK_MASTERY = "Apo_Prov_Core_DrawbackMasterySetting";
@@ -89,6 +94,13 @@ namespace MenuDetail
         bool knownRace{ false };
         bool poeActive{ false };
         bool poePatchActive{ false };
+        bool adamantActive{ false };
+        bool adamantPatchActive{ false };
+        bool handToHandActive{ false };
+        bool handToHandPatchActive{ false };
+        bool apprenticePatchActive{ false };
+        bool versatileActive{ false };
+        bool versatileUnpatched{ false };
         std::string statsSummary;
         std::string livePillText;
         ImVec4 livePillColor{ WARN };
@@ -166,6 +178,8 @@ namespace MenuDetail
     {
         const char* text;
         ExitSet poe;
+        ExitSet adamant;
+        std::optional<ExitSet> handToHand;
         ExitSet standalone;
         Accommodation accommodation{ Accommodation::kNone };
 

@@ -35,20 +35,16 @@ namespace
     float g_voiceLastSeen{ 0.0f };
     bool g_thuumCutThisRecovery{ false };
 
-    // The Nord's crisis and the shout watch that feeds Mettle
+    // The Nord's crisis and shout dedup timer
     bool g_crisisUsedThisFight{ false };
-    float g_mettleVoiceSeen{ 0.0f };
-
-    // A save loaded mid cooldown would read as a fresh shout on the first tick, so that tick only takes the reading
-    bool g_mettleVoiceSeeded{ false };
 
     std::chrono::steady_clock::time_point g_mettleLastSwing{};
+    std::chrono::steady_clock::time_point g_mettleLastShout{};
 
     // Only once per recovery, the cuts stack and enough kills would take the cooldown down to nothing
     void TryThuumRekindled(RE::Actor* a_player)
     {
         if (!g_forms.thuumRekindled) return;
-        if (!Menu::RacialNegativesEnabled()) return;
         if (!Hub::HasPerk(a_player, g_forms.perk)) return;
 
         const float fraction = Menu::ThuumCutFraction();
@@ -116,20 +112,6 @@ namespace
             Hub::TriggerOnryoDread(a_nord);
         }
     }
-
-    // Recovery only rises when a shout fires, so each rise is one shout
-    void WatchShouts(RE::Actor* a_player)
-    {
-        auto* high = Hub::VoiceBlock(a_player);
-        const float recovery = high ? high->voiceRecoveryTime : 0.0f;
-        const bool rose = g_mettleVoiceSeeded && recovery > g_mettleVoiceSeen;
-        g_mettleVoiceSeen = recovery;
-        g_mettleVoiceSeeded = true;
-
-        if (!rose || g_mettleAV == RE::ActorValue::kNone) return;
-        if (!Hub::HasPerk(a_player, g_forms.perk)) return;
-        Hub::BumpStacks(a_player, g_mettleAV, NORD_MAX_STACKS, "Sovngarde's Mettle", "shout");
-    }
 }
 
 namespace Racials::Nord
@@ -163,19 +145,13 @@ namespace Racials::Nord
         g_thuumCutThisRecovery = false;
         g_voiceLastSeen = 0.0f;
         g_crisisUsedThisFight = false;
-        g_mettleVoiceSeen = 0.0f;
-        g_mettleVoiceSeeded = false;
         g_mettleLastSwing = {};
+        g_mettleLastShout = {};
     }
 
     bool HasRacialPerk(RE::Actor* a_actor)
     {
         return Hub::HasPerk(a_actor, g_forms.perk);
-    }
-
-    void OnTick(RE::Actor* a_player)
-    {
-        WatchShouts(a_player);
     }
 
     void OnCombatTick(RE::Actor* a_player)
@@ -231,6 +207,27 @@ namespace Racials::Nord
     void OnPlayerKill(RE::Actor* a_player)
     {
         TryThuumRekindled(a_player);
+    }
+
+    void OnSpellCast(const Internal::SpellCastContext& a_cast)
+    {
+        if (!a_cast.isPlayer || !a_cast.magic) return;
+        if (a_cast.magic->GetSpellType() != RE::MagicSystem::SpellType::kVoicePower) return;
+
+        // VoiceSpellFireHandler assigns voiceRecoveryTime after SpellCast returns, so clear the per-shout cut latch here
+        g_thuumCutThisRecovery = false;
+        g_voiceLastSeen = 0.0f;
+
+        if (g_mettleAV == RE::ActorValue::kNone || !Hub::HasPerk(a_cast.caster, g_forms.perk)) return;
+
+        const auto now = std::chrono::steady_clock::now();
+        if (g_mettleLastShout != std::chrono::steady_clock::time_point{} &&
+            std::chrono::duration<float>(now - g_mettleLastShout).count() < METTLE_SWING_GAP) {
+            return;
+        }
+        g_mettleLastShout = now;
+
+        Hub::BumpStacks(a_cast.caster, g_mettleAV, NORD_MAX_STACKS, "Sovngarde's Mettle", "shout");
     }
 
     bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out)

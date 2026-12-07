@@ -12,8 +12,27 @@ namespace
 
     std::int32_t g_hitLogRemaining{ 0 };
     bool g_dodgeSinkAttached{ false };
+    bool g_casterHookInstalled{ false };
     std::int32_t g_dodgeAttachTries{ 0 };
     std::int32_t g_animTagLogRemaining{ 0 };
+
+    using CheckCast_t = bool (*)(RE::ActorMagicCaster*, RE::MagicItem*, bool, float*,
+                                 RE::MagicSystem::CannotCastReason*, bool);
+    REL::Relocation<CheckCast_t> g_checkCast;
+
+    // ActorMagicCaster vtable slot 0x0A blocks silenced casters and latches player dual-casts before release clears the flag (Styyx1/STweaks-Rewrite/src/hooks.h:118)
+    bool HookCheckCast(RE::ActorMagicCaster* a_this, RE::MagicItem* a_spell, bool a_dualCast, float* a_effectStrength,
+                       RE::MagicSystem::CannotCastReason* a_reason, bool a_useBaseValueForCost)
+    {
+        if (Hub::IsReady() && a_this && Racials::Breton::ShouldRefuseCast(a_this, a_spell, a_reason)) {
+            return false;
+        }
+        const bool ok = g_checkCast(a_this, a_spell, a_dualCast, a_effectStrength, a_reason, a_useBaseValueForCost);
+        if (Hub::IsReady() && a_this) {
+            Racials::Altmer::OnCheckCast(a_this, a_spell, a_dualCast, ok, a_useBaseValueForCost);
+        }
+        return ok;
+    }
 
     [[nodiscard]] bool IsBowWeapon(RE::TESObjectWEAP* a_weapon)
     {
@@ -29,6 +48,7 @@ namespace
         if (a_form->As<RE::TESAmmo>()) return "ammo";
         if (a_form->As<RE::SpellItem>()) return "spell";
         if (a_form->As<RE::EnchantmentItem>()) return "enchantment";
+        if (a_form->As<RE::BGSExplosion>()) return "explosion";
         return "other";
     }
 
@@ -166,6 +186,34 @@ namespace
         }
     };
 
+    // Racial perks come and go with their abilities' effects, so a change on the player re-checks which race kit applies
+    // Same player filter as ItzIvy05/TearsofKyne/src/Events.cpp:63-70
+    class ActiveEffectSink : public RE::BSTEventSink<RE::TESActiveEffectApplyRemoveEvent>
+    {
+    public:
+        static ActiveEffectSink* GetSingleton()
+        {
+            static ActiveEffectSink instance;
+            return &instance;
+        }
+
+        RE::BSEventNotifyControl ProcessEvent(const RE::TESActiveEffectApplyRemoveEvent* a_event,
+                                              RE::BSTEventSource<RE::TESActiveEffectApplyRemoveEvent>*) override
+        {
+            if (!a_event || !Hub::IsReady()) {
+                return RE::BSEventNotifyControl::kContinue;
+            }
+
+            auto* player = Hub::Player();
+            if (!player || a_event->target.get() != player) {
+                return RE::BSEventNotifyControl::kContinue;
+            }
+
+            Hub::MarkPlayerEffectsChanged();
+            return RE::BSEventNotifyControl::kContinue;
+        }
+    };
+
     class HitSink : public RE::BSTEventSink<RE::TESHitEvent>
     {
     public:
@@ -217,11 +265,15 @@ namespace
                 hit.meleeWeaponHit = meleeWeaponHit;
                 hit.bowHit = weapon && !hit.bashed && IsBowWeapon(weapon);
 
+                // A corpse is not a fight, so it feeds neither stacks nor lifesteal
+                hit.liveVictim = victim && victim != aggressor && !victim->IsDead();
+
                 // While the hit log is counting down these go out at info, so a short capture doesn't need debug turned on
                 if (byPlayer && (g_hitLogRemaining > 0 || spdlog::should_log(spdlog::level::debug))) {
                     const auto line = std::format(
-                        "hit: source {:08X} {} \"{}\" | projectile {:08X} | melee={} bow={} bash={} power={} sneak={} blocked={}",
+                        "hit: source {:08X} {} \"{}\" | projectile {:08X} | victim {:08X} \"{}\" live={} | melee={} bow={} bash={} power={} sneak={} blocked={}",
                         a_event->source, SourceKind(source), source ? source->GetName() : "", a_event->projectile,
+                        victim ? victim->GetFormID() : 0, Hub::Who(victim), hit.liveVictim,
                         hit.meleeWeaponHit, hit.bowHit, hit.bashed, hit.powerAttack, hit.sneakAttack, blocked);
                     if (g_hitLogRemaining > 0) {
                         --g_hitLogRemaining;
@@ -230,9 +282,6 @@ namespace
                         logger::debug("{}", line);
                     }
                 }
-
-                // A corpse is not a fight, so it feeds neither stacks nor lifesteal
-                hit.liveVictim = victim && victim != aggressor && !victim->IsDead();
 
                 if (byPlayer) {
                     Racials::Nord::OnHitDealt(hit);
@@ -268,6 +317,7 @@ namespace
                     Racials::Imperial::OnHitTaken(hit);
                     Racials::Breton::OnHitTaken(hit);
                     Racials::Orsimer::OnHitTaken(hit);
+                    Racials::Redguard::OnHitTaken(hit);
                 } else {
                     Racials::Orsimer::OnHitTaken(hit);
                 }
@@ -413,6 +463,7 @@ namespace
             cast.spell = magic->As<RE::SpellItem>();
             cast.isPlayer = true;
 
+            Racials::Nord::OnSpellCast(cast);
             Racials::Argonian::OnSpellCast(cast);
             Racials::Altmer::OnSpellCast(cast);
             Racials::Dunmer::OnSpellCast(cast);
@@ -490,14 +541,21 @@ namespace Racials::Sinks
         holder->AddEventSink<RE::TESDeathEvent>(DeathSink::GetSingleton());
         holder->AddEventSink<RE::TESSpellCastEvent>(SpellCastSink::GetSingleton());
         holder->AddEventSink<RE::TESMagicEffectApplyEvent>(MagicEffectApplySink::GetSingleton());
+        holder->AddEventSink<RE::TESActiveEffectApplyRemoveEvent>(ActiveEffectSink::GetSingleton());
 
         if (auto* ui = RE::UI::GetSingleton()) {
             ui->AddEventSink<RE::MenuOpenCloseEvent>(MenuSink::GetSingleton());
             Hub::SetMainMenuOpen(ui->IsMenuOpen(RE::MainMenu::MENU_NAME));
         }
 
+        if (!g_casterHookInstalled) {
+            g_casterHookInstalled = true;
+            REL::Relocation<std::uintptr_t> casterVtbl{ RE::ActorMagicCaster::VTABLE[0] };
+            g_checkCast = casterVtbl.write_vfunc(0x0A, HookCheckCast);
+        }
+
         TryAttachDodgeSink();
-        logger::info("Racials: event sinks registered (combat, hit, equip, death, spell cast, magic apply, menu).");
+        logger::info("Racials: event sinks and CheckCast vtable hook registered (combat, hit, equip, death, spell cast, magic apply, active effect, menu).");
     }
 
     void OnGameLoaded()

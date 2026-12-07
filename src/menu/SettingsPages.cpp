@@ -166,12 +166,6 @@ namespace MenuDetail
                     "Allow with Penalty Spell: allows harvesting but casts the Green Pact Oath penalty spell.\n"
                     "Off: no harvesting restriction and no forbidden food penalty, the rest of Bosmer stays.");
 
-                if (!enabled) {
-                    FUCK::Spacing();
-                    FUCK::TextDisabled("Racial abilities below are unavailable while drawbacks are off.");
-                }
-                FUCK::BeginDisabled(!enabled);
-
                 FUCK::SeparatorText("Dunmer");
                 SliderSettingLocal("Veloth's Pyre", s.pyreHealth, "PyreHealth", 0.0f,
                                    static_cast<float>(PYRE_HEALTH_MAX), "%.0f%% health",
@@ -197,8 +191,6 @@ namespace MenuDetail
                     FUCK::TextColored(BAD, "  Apo_Prov_Nord_ThuumMeleeSetting/ThuumPowerSetting not found.");
                 }
 
-                FUCK::EndDisabled();
-
                 FUCK::SeparatorText("Redguard");
                 auto& shehai = Racials::Shehai();
                 SliderSettingInt("Shehai steps", shehai.hits, "ShehaiHits", 2, 6,
@@ -213,12 +205,12 @@ namespace MenuDetail
                 FUCK::SeparatorText("Orsimer");
                 SliderSettingLocal(
                     "Bloodthirst", s.bloodthirst, "Bloodthirst", 0.0f, BLOODTHIRST_MAX, "%.1f%% a hit",
-                    "Health an Orsimer's melee hit returns at ten Oath-Forged stacks.\n"
-                    "With Precision installed this is a share of the blow's damage; without it, a share of max health.\n"
+                    "Health an Orsimer's melee hit returns at six Oath-Forged stacks.\n"
+                    "With Precision installed this scales off blow damage (capped at 1.25x max-health share); without it, a share of max health.\n"
                     "Set to 0 to disable.");
 
                 if (Racials::PrecisionDriving()) {
-                    FUCK::TextDisabled("  Precision found: returns %.0f%% of a blow's damage at ten stacks.",
+                    FUCK::TextDisabled("  Precision found: returns %.0f%% of a blow's damage at six stacks (capped at 1.25x max-health share).",
                                        Racials::BloodthirstDamageShare() * 100.0f);
                 } else {
                     FUCK::TextDisabled("  Precision not found: returns a share of max health instead.");
@@ -337,11 +329,11 @@ namespace MenuDetail
                     return;
                 }
 
-                FUCK::TableSetupColumn("Race", FUCK::TableColumnFlags::kWidthFixed, 110.0f);
+                FUCK::TableSetupColumn("Race", FUCK::TableColumnFlags::kWidthFixed);
                 FUCK::TableSetupColumn("Health", FUCK::TableColumnFlags::kWidthStretch, 1.0f);
                 FUCK::TableSetupColumn("Magicka", FUCK::TableColumnFlags::kWidthStretch, 1.0f);
                 FUCK::TableSetupColumn("Stamina", FUCK::TableColumnFlags::kWidthStretch, 1.0f);
-                FUCK::TableSetupColumn("Total", FUCK::TableColumnFlags::kWidthFixed, 110.0f);
+                FUCK::TableSetupColumn("Total", FUCK::TableColumnFlags::kWidthFixed);
                 FUCK::TableHeadersRow();
 
                 for (const auto& section : sections) {
@@ -415,15 +407,15 @@ namespace MenuDetail
                     if (!snap.avgReady) {
                         FUCK::TextColored(BAD, "Actor Value Generator missing, counters inert.");
                     } else {
-                        FUCK::Text("Oath-Forged      %d of 10", snap.orcStacks);
-                        FUCK::Text("Green Pact Oath  %d of 6", snap.bosmerStacks);
+                        FUCK::Text("Oath-Forged      %d of 6", snap.orcStacks);
+                        FUCK::Text("Green Pact Oath  %d of 4", snap.bosmerStacks);
 
-                        FUCK::SliderInt("Oath-Forged Override", &g_orcOverride, 0, 10);
+                        FUCK::SliderInt("Oath-Forged Override", &g_orcOverride, 0, 6);
                         if (FUCK::Button("Apply Oath-Forged")) {
                             RunOnGame([value = g_orcOverride]() { Racials::DebugSetOrcStacks(value); });
                         }
 
-                        FUCK::SliderInt("Green Pact Oath Override", &g_bosmerOverride, 0, 6);
+                        FUCK::SliderInt("Green Pact Oath Override", &g_bosmerOverride, 0, 4);
                         if (FUCK::Button("Apply Green Pact Oath")) {
                             RunOnGame([value = g_bosmerOverride]() { Racials::DebugSetBosmerStacks(value); });
                         }

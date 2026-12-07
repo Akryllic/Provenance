@@ -19,6 +19,7 @@
 
 #include "CallSite.h"
 #include "Hud.h"
+#include "Settings.h"
 
 namespace
 {
@@ -33,6 +34,7 @@ namespace
     bool g_ready{ false };
     bool g_avgInstalled{ false };
     bool g_avgReady{ false };
+    bool g_tkDodgeInstalled{ false };
 
     std::size_t g_resolved{ 0 };
     std::size_t g_missing{ 0 };
@@ -42,9 +44,89 @@ namespace
         RE::BGSKeyword* weapTypeBow{ nullptr };
         RE::BGSKeyword* weapTypeSword{ nullptr };
         RE::SpellItem* onryoDread{ nullptr };
+        RE::SpellItem* playerStatsAb{ nullptr };
     };
 
+    void ReconcileSurvivalCarryWeight()
+    {
+        if (Settings::GetSetting("ReconcileSurvivalCarryWeight", 1.0f) == 0.0f) {
+            logger::info("Racials: ReconcileSurvivalCarryWeight is off, leaving Survival carry weight untouched.");
+            return;
+        }
+
+        auto* data = RE::TESDataHandler::GetSingleton();
+        if (!data) return;
+
+        auto* cwPenalty = data->LookupForm<RE::SpellItem>(0x887, "ccQDRSSE001-SurvivalMode.esl");
+        if (!cwPenalty) return;
+
+        bool changed = false;
+        for (auto* effect : cwPenalty->effects) {
+            if (!effect || !effect->baseEffect) continue;
+            if (effect->baseEffect->data.primaryAV != RE::ActorValue::kCarryWeight) continue;
+            if (effect->effectItem.magnitude != 0.0f) {
+                const float prev = effect->effectItem.magnitude;
+                effect->effectItem.magnitude = 0.0f;
+                changed = true;
+                logger::info("Racials: ReconcileSurvivalCarryWeight neutralized {:08X} ({:.0f} -> 0).",
+                             cwPenalty->GetFormID(), prev);
+            }
+        }
+        if (!changed) {
+            logger::info("Racials: ReconcileSurvivalCarryWeight saw {:08X} already at 0.", cwPenalty->GetFormID());
+        }
+    }
+
     SharedForms g_sharedForms;
+
+    constexpr std::int16_t PLAYER_HEALTH_OFFSET = 40;
+    constexpr std::int16_t PLAYER_MAGICKA_OFFSET = 10;
+    constexpr std::int16_t PLAYER_STAMINA_OFFSET = 40;
+
+    // Mods such as Apprentice and Quick Start override NPC_ Player back to 50/50/50 and drop Provenance's ability
+    // Syncs TESNPC::actorData directly without AddChange, and only adjusts PlayerCharacter baseValues before save data exists
+    void ReconcilePlayerBaseOffsets(bool a_syncCachedPlayerBase)
+    {
+        if (!g_sharedForms.playerStatsAb) return;
+
+        auto* playerBase = RE::TESForm::LookupByID<RE::TESNPC>(0x00000007);
+        if (!playerBase) return;
+
+        const auto oldH = playerBase->actorData.healthOffset;
+        const auto oldM = playerBase->actorData.magickaOffset;
+        const auto oldS = playerBase->actorData.staminaOffset;
+
+        playerBase->actorData.actorBaseFlags.reset(RE::ACTOR_BASE_DATA::Flag::kAutoCalcStats);
+        if (oldH != PLAYER_HEALTH_OFFSET || oldM != PLAYER_MAGICKA_OFFSET || oldS != PLAYER_STAMINA_OFFSET) {
+            playerBase->actorData.healthOffset = PLAYER_HEALTH_OFFSET;
+            playerBase->actorData.magickaOffset = PLAYER_MAGICKA_OFFSET;
+            playerBase->actorData.staminaOffset = PLAYER_STAMINA_OFFSET;
+            logger::info("Racials: reconciled NPC_ Player ACBS offsets ({}/{}/{} -> {}/{}/{}).", oldH, oldM, oldS,
+                         PLAYER_HEALTH_OFFSET, PLAYER_MAGICKA_OFFSET, PLAYER_STAMINA_OFFSET);
+        }
+
+        if (!a_syncCachedPlayerBase) return;
+
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        if (!player) return;
+
+        if (auto* owner = player->AsActorValueOwner()) {
+            auto& baseMap = player->GetActorRuntimeData().avStorage.baseValues;
+            const auto syncCached = [&](RE::ActorValue a_av, std::int16_t a_old, std::int16_t a_target) {
+                if (a_old == a_target) return;
+                if (const float* cached = baseMap[a_av]) {
+                    owner->SetBaseActorValue(a_av, *cached + static_cast<float>(a_target - a_old));
+                }
+            };
+            syncCached(RE::ActorValue::kHealth, oldH, PLAYER_HEALTH_OFFSET);
+            syncCached(RE::ActorValue::kMagicka, oldM, PLAYER_MAGICKA_OFFSET);
+            syncCached(RE::ActorValue::kStamina, oldS, PLAYER_STAMINA_OFFSET);
+        }
+
+        if (!player->HasSpell(g_sharedForms.playerStatsAb)) {
+            player->AddSpell(g_sharedForms.playerStatsAb);
+        }
+    }
 
     float g_outOfCombatFor{ 0.0f };
     float g_decayAccum{ 0.0f };
@@ -52,7 +134,7 @@ namespace
 
     // Separate from g_outOfCombatFor, which bails on empty stacks and so never runs for a race without stacks
     float g_peaceFor{ 0.0f };
-    bool g_peaceSettled{ false };
+    bool g_peaceSettled{ true };
 
     // Latched false once all eight house-decay counters hit zero so idle frames skip eight actor value reads
     bool g_hasDecayingStacks{ false };
@@ -75,6 +157,9 @@ namespace
     RE::TESRace* g_lastPlayerRace{ nullptr };
     PlayerRaceFlags g_playerFlags{};
     bool g_playerFlagsDirty{ true };
+
+    // Set by the active effect sink and consumed once per main update tick
+    std::atomic<bool> g_playerEffectsChanged{ false };
 
     [[nodiscard]] bool AnyDecayingStacks(RE::Actor* a_player)
     {
@@ -125,15 +210,18 @@ namespace
             Hub::MarkHudDirty();
         }
 
+        // A race's perk leaves with its ability's effect, which can be a frame or more after the race itself changed
+        if (g_playerEffectsChanged.load(std::memory_order_relaxed) &&
+            g_playerEffectsChanged.exchange(false, std::memory_order_acq_rel)) {
+            g_playerFlagsDirty = true;
+        }
+
         if (auto* curRace = a_player->GetRace(); g_playerFlagsDirty || curRace != g_lastPlayerRace) {
             RefreshPlayerRaceState(a_player);
             Racials::Redguard::RefreshOnStateChange(a_player);
             Hub::MarkHudDirty();
         }
 
-        if (g_playerFlags.nord) {
-            Racials::Nord::OnTick(a_player);
-        }
         Racials::Altmer::OnTick(a_player, a_delta);
         Racials::Dunmer::OnTick(a_player, a_delta);
         Racials::Breton::OnTick(a_player, a_delta);
@@ -323,6 +411,11 @@ namespace Racials::Internal
         return g_avgReady;
     }
 
+    bool IsTkDodgeInstalled()
+    {
+        return g_tkDodgeInstalled;
+    }
+
     RE::Actor* Player()
     {
         return RE::PlayerCharacter::GetSingleton();
@@ -466,6 +559,68 @@ namespace Racials::Internal
         return matched;
     }
 
+    bool MagicProducesEffect(const RE::MagicItem* a_magic, const RE::EffectSetting* a_effect)
+    {
+        if (!a_magic || !a_effect) return false;
+
+        const auto enchantmentHas = [a_effect](const RE::BGSExplosion* a_exp) {
+            if (!a_exp || !a_exp->formEnchanting) return false;
+            for (const auto* sub : a_exp->formEnchanting->effects) {
+                if (sub && sub->baseEffect == a_effect) return true;
+            }
+            return false;
+        };
+
+        const auto checkExplosion = [&enchantmentHas](const RE::BGSExplosion* a_exp) {
+            if (!a_exp) return false;
+            if (enchantmentHas(a_exp)) return true;
+            const auto* spawned = a_exp->data.spawnProjectile ? a_exp->data.spawnProjectile->data.explosionType : nullptr;
+            return enchantmentHas(spawned);
+        };
+
+        for (const auto* item : a_magic->effects) {
+            const auto* base = item ? item->baseEffect : nullptr;
+            if (!base) continue;
+            if (base == a_effect) return true;
+            // Aimed AoE spells such as Fireball apply a secondary enchantment from their explosion rather than their carrier effect
+            if (checkExplosion(base->data.explosion)) return true;
+            if (base->data.projectileBase && checkExplosion(base->data.projectileBase->data.explosionType)) return true;
+            if (const auto* dc = base->data.dualCastData) {
+                if (checkExplosion(dc->data.pExplosion)) return true;
+                if (dc->data.pProjectile && checkExplosion(dc->data.pProjectile->data.explosionType)) return true;
+            }
+        }
+        return false;
+    }
+
+    bool MagicMatchesHitSource(const RE::MagicItem* a_magic, const RE::TESForm* a_source)
+    {
+        if (!a_magic || !a_source) return false;
+        if (a_source == a_magic) return true;
+        if (const auto* weap = a_source->As<RE::TESObjectWEAP>(); weap && weap->formEnchanting == a_magic) {
+            return true;
+        }
+
+        const auto matchesExplosion = [a_source](const RE::BGSExplosion* a_exp) {
+            if (!a_exp) return false;
+            if (a_source == a_exp) return true;
+            const auto* spawned = a_exp->data.spawnProjectile ? a_exp->data.spawnProjectile->data.explosionType : nullptr;
+            return spawned && a_source == spawned;
+        };
+
+        for (const auto* item : a_magic->effects) {
+            const auto* base = item ? item->baseEffect : nullptr;
+            if (!base) continue;
+            if (matchesExplosion(base->data.explosion)) return true;
+            if (base->data.projectileBase && matchesExplosion(base->data.projectileBase->data.explosionType)) return true;
+            if (const auto* dc = base->data.dualCastData) {
+                if (matchesExplosion(dc->data.pExplosion)) return true;
+                if (dc->data.pProjectile && matchesExplosion(dc->data.pProjectile->data.explosionType)) return true;
+            }
+        }
+        return false;
+    }
+
     RE::BGSKeyword* WeapTypeBow()
     {
         return g_sharedForms.weapTypeBow;
@@ -504,6 +659,11 @@ namespace Racials::Internal
         const auto before = GetStacks(a_actor, a_av);
         const auto after = std::clamp(a_value, 0, a_max);
         if (before == after) {
+            if (a_actor == Player() && after > 0 && a_value >= before) {
+                g_outOfCombatFor = 0.0f;
+                g_decayAccum = 0.0f;
+                MarkHudDirty();
+            }
             logger::debug("stack: {} {} already {}, {}", Who(a_actor), a_counter, after, a_why);
             return;
         }
@@ -518,6 +678,10 @@ namespace Racials::Internal
         }
         if (a_actor == Player()) {
             MarkHudDirty();
+            if (after > before) {
+                g_outOfCombatFor = 0.0f;
+                g_decayAccum = 0.0f;
+            }
             if (after > 0) {
                 g_hasDecayingStacks = true;
                 g_decayCheckNeeded = false;
@@ -545,6 +709,11 @@ namespace Racials::Internal
     void MarkHudDirty()
     {
         g_hudDirty.store(true, std::memory_order_release);
+    }
+
+    void MarkPlayerEffectsChanged()
+    {
+        g_playerEffectsChanged.store(true, std::memory_order_release);
     }
 
     void OnPlayerStateMenuClosed()
@@ -578,6 +747,12 @@ namespace Racials
         g_sharedForms.weapTypeSword = Hub::Resolve<RE::BGSKeyword>("WeapTypeSword", 0x1E711, Hub::SKYRIM_ESM);
         g_sharedForms.weapTypeBow = Hub::Resolve<RE::BGSKeyword>("WeapTypeBow", 0x1E715, Hub::SKYRIM_ESM);
         g_sharedForms.onryoDread = Hub::Resolve<RE::SpellItem>("Apo_Prov_Core_OnryoDreadSpell", 0x805, Hub::AB_PLUGIN);
+        g_sharedForms.playerStatsAb =
+            Hub::Resolve<RE::SpellItem>("Apo_Prov_Core_PlayerStatsAb", 0x809, Hub::AB_PLUGIN);
+        g_tkDodgeInstalled = GetModuleHandleA("TK_Dodge_RE.dll") != nullptr;
+        logger::info("Racials: TK Dodge RE {}.", g_tkDodgeInstalled ? "detected" : "not found, native fallback active");
+        ReconcileSurvivalCarryWeight();
+        ReconcilePlayerBaseOffsets(true);
 
         Nord::LoadForms();
         Argonian::LoadForms();
@@ -644,17 +819,18 @@ namespace Racials
         g_hudActive = false;
         g_lastPlayerRace = nullptr;
         g_playerFlagsDirty = true;
+        g_playerEffectsChanged.store(false, std::memory_order_release);
         Hud::Clear();
     }
 
-    void OnGameLoaded()
+    void OnGameLoaded(bool a_newGame)
     {
         g_loading = false;
         g_inMainMenu = false;
         g_outOfCombatFor = 0.0f;
         g_decayAccum = 0.0f;
         g_peaceFor = 0.0f;
-        g_peaceSettled = false;
+        g_peaceSettled = true;
         g_hasDecayingStacks = true;
         g_postLoadStackSync = true;
         g_decayCheckNeeded = true;
@@ -665,9 +841,36 @@ namespace Racials
         g_lastHudRace = 0;
         g_lastPlayerRace = nullptr;
         g_playerFlagsDirty = true;
+        g_playerEffectsChanged.store(false, std::memory_order_release);
         Hud::Clear();
 
         Sinks::OnGameLoaded();
+        ReconcilePlayerBaseOffsets(false);
+
+        if (auto* player = Hub::Player(); player && g_sharedForms.playerStatsAb) {
+            if (a_newGame) {
+                if (const auto* race = player->GetRace(); race && player->AsActorValueOwner()) {
+                    auto* owner = player->AsActorValueOwner();
+                    const float expH = race->data.startingHealth + static_cast<float>(PLAYER_HEALTH_OFFSET);
+                    const float expM = race->data.startingMagicka + static_cast<float>(PLAYER_MAGICKA_OFFSET);
+                    const float expS = race->data.startingStamina + static_cast<float>(PLAYER_STAMINA_OFFSET);
+                    if (owner->GetBaseActorValue(RE::ActorValue::kHealth) != expH ||
+                        owner->GetBaseActorValue(RE::ActorValue::kMagicka) != expM ||
+                        owner->GetBaseActorValue(RE::ActorValue::kStamina) != expS) {
+                        owner->SetBaseActorValue(RE::ActorValue::kHealth, expH);
+                        owner->SetBaseActorValue(RE::ActorValue::kMagicka, expM);
+                        owner->SetBaseActorValue(RE::ActorValue::kStamina, expS);
+                        logger::info("Racials: synced New Game player base pools to {:.0f}/{:.0f}/{:.0f}.", expH, expM,
+                                     expS);
+                    }
+                }
+            }
+            // Upgraded saves and load orders where a late plugin replaced NPC_ Player receive the racial offset ability here
+            if (!player->HasSpell(g_sharedForms.playerStatsAb)) {
+                player->AddSpell(g_sharedForms.playerStatsAb);
+                logger::info("Racials: granted Apo_Prov_Core_PlayerStatsAb to player.");
+            }
+        }
 
         Nord::OnGameLoaded();
         Argonian::OnGameLoaded();
@@ -704,7 +907,7 @@ namespace Racials
         const bool anchored = CallSite::Destination(site - 5) == prevCallee ||
                               CallSite::Destination(site + 5) == nextCallee;
         if (!CallSite::Hookable(dest, expectedCallee, anchored)) {
-            logger::error("Racials: stack decay, the Veloth's Pyre and Nord crisis re-arms, shouts building Mettle, "
+            logger::error("Racials: stack decay, the Veloth's Pyre and Nord crisis re-arms, "
                           "the dodge sink attach and the counter HUD are off, "
                           "SkyrimSE.exe+{:X} is not a verified main update call.",
                           site - REL::Module::get().base());

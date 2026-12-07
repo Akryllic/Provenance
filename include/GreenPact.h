@@ -32,3 +32,8 @@ namespace GreenPact
     /// @return which list matched, the produce read, and the verdict
     [[nodiscard]] std::string DescribeTarget(RE::TESObjectREFR* a_ref);
 }
+
+// Cross-DLL query for external prompt and HUD mods via GetProcAddress on Provenance.dll.
+// Borrows a_ref only for the duration of the call and returns false when a_ref is null or before kDataLoaded.
+// Call on the game thread; returns true when Green Pact is in Block mode, RacialDrawbacks is enabled, the player is oath-bound, and a_ref is forbidden to harvest or is a forbidden plant food.
+extern "C" __declspec(dllexport) bool __cdecl Provenance_IsGreenPactForbidden(RE::TESObjectREFR* a_ref) noexcept;

@@ -106,6 +106,7 @@ namespace Racials::Internal
     [[nodiscard]] bool IsReady();
     [[nodiscard]] bool IsAvgInstalled();
     [[nodiscard]] bool IsAvgReady();
+    [[nodiscard]] bool IsTkDodgeInstalled();
 
     [[nodiscard]] RE::Actor* Player();
     [[nodiscard]] bool HasPerk(RE::Actor* a_actor, RE::BGSPerk* a_perk);
@@ -121,6 +122,8 @@ namespace Racials::Internal
     [[nodiscard]] float ActiveEffectRemainingFraction(RE::Actor* a_actor, RE::MagicItem* a_spell);
     void DispelEffectsFrom(RE::Actor* a_actor, RE::MagicItem* a_spell);
     [[nodiscard]] bool ActorMatchesList(RE::Actor* a_actor, RE::BGSListForm* a_list);
+    [[nodiscard]] bool MagicProducesEffect(const RE::MagicItem* a_magic, const RE::EffectSetting* a_effect);
+    [[nodiscard]] bool MagicMatchesHitSource(const RE::MagicItem* a_magic, const RE::TESForm* a_source);
 
     [[nodiscard]] RE::BGSKeyword* WeapTypeBow();
     [[nodiscard]] RE::BGSKeyword* WeapTypeSword();
@@ -134,6 +137,7 @@ namespace Racials::Internal
                     const char* a_why);
     void WakeOutOfCombat();
     void MarkHudDirty();
+    void MarkPlayerEffectsChanged();
     void OnPlayerStateMenuClosed();
     void SetMainMenuOpen(bool a_open);
 }
@@ -144,7 +148,6 @@ namespace Racials::Nord
     bool ResolveExtraValues(bool a_avgPresent);
     void OnGameLoaded();
     [[nodiscard]] bool HasRacialPerk(RE::Actor* a_actor);
-    void OnTick(RE::Actor* a_player);
     void OnCombatTick(RE::Actor* a_player);
     void OnOutOfCombatTick(RE::Actor* a_player, float a_peaceFor);
     [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
@@ -153,6 +156,7 @@ namespace Racials::Nord
     void OnHitDealt(const Internal::HitContext& a_hit);
     void OnHitTaken(const Internal::IncomingHitContext& a_hit);
     void OnPlayerKill(RE::Actor* a_player);
+    void OnSpellCast(const Internal::SpellCastContext& a_cast);
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
@@ -186,6 +190,8 @@ namespace Racials::Altmer
     bool ResolveExtraValues(bool a_avgPresent);
     void OnGameLoaded();
     void OnTick(RE::Actor* a_player, float a_delta);
+    void OnCheckCast(RE::ActorMagicCaster* a_caster, RE::MagicItem* a_spell, bool a_dualCast, bool a_ok,
+                     bool a_useBaseValueForCost);
     [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
     void DecayStep(RE::Actor* a_player);
     void OnLeaveCombat(RE::Actor* a_actor);
@@ -256,6 +262,8 @@ namespace Racials::Breton
     bool ResolveExtraValues(bool a_avgPresent);
     void Register();
     void OnGameLoaded();
+    [[nodiscard]] bool ShouldRefuseCast(RE::ActorMagicCaster* a_caster, RE::MagicItem* a_spell,
+                                        RE::MagicSystem::CannotCastReason* a_reason);
     void OnTick(RE::Actor* a_player, float a_delta);
     void OnLeaveCombat(RE::Actor* a_actor);
     void OnHitDealt(const Internal::HitContext& a_hit);
@@ -294,6 +302,7 @@ namespace Racials::Redguard
     void TryInitialLoadSync(RE::Actor* a_player);
     void RefreshOnStateChange(RE::Actor* a_player);
     void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnHitTaken(const Internal::IncomingHitContext& a_hit);
     void OnPlayerDodge(RE::Actor* a_player);
     void OnEquip(const Internal::EquipContext& a_equip);
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);

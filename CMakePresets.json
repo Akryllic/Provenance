@@ -17,7 +17,7 @@
         "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
         "VCPKG_OVERLAY_PORTS": {
           "type": "STRING",
-          "value": "${sourceDir}/cmake/ports/"
+          "value": "${sourceDir}/cmake/ports/;$env{COMMONLIB_SSE_FOLDER}/cmake/ports"
         },
         "VCPKG_TARGET_TRIPLET": "x64-windows-static",
         "CMAKE_MSVC_RUNTIME_LIBRARY": "MultiThreaded$<$<CONFIG:Debug>:Debug>",
