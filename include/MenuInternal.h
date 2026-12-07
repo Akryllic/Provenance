@@ -49,17 +49,17 @@ namespace MenuDetail
     inline constexpr float THUUM_MELEE_SHIPPED = 0.0f;
     inline constexpr float THUUM_POWER_SHIPPED = 1.0f;
 
-    inline constexpr ImVec4 GOOD{ 0.32f, 0.77f, 0.54f, 1.0f };
-    inline constexpr ImVec4 SUPPRESSED{ 0.38f, 0.70f, 1.00f, 1.0f };
-    inline constexpr ImVec4 WARN{ 0.96f, 0.76f, 0.35f, 1.0f };
-    inline constexpr ImVec4 BAD{ 0.91f, 0.36f, 0.32f, 1.0f };
-    inline constexpr ImVec4 CARD_BG{ 0.08f, 0.09f, 0.11f, 0.76f };
-    inline constexpr ImVec4 ROW_BG{ 0.055f, 0.065f, 0.082f, 0.82f };
-    inline constexpr ImVec4 CARD_BORDER{ 0.82f, 0.80f, 0.76f, 0.18f };
-    inline constexpr ImVec4 BAR_TRACK{ 0.55f, 0.57f, 0.62f, 0.24f };
-    inline constexpr ImVec4 TEXT_PRIMARY{ 0.94f, 0.93f, 0.90f, 1.0f };
-    inline constexpr ImVec4 TEXT_MUTED{ 0.68f, 0.69f, 0.72f, 1.0f };
-    inline constexpr ImVec4 TEXT_NOTE{ 0.58f, 0.60f, 0.65f, 1.0f };
+    inline constexpr ImVec4 GOOD{ 0.243f, 0.549f, 0.435f, 1.0f };
+    inline constexpr ImVec4 SUPPRESSED{ 0.239f, 0.494f, 0.651f, 1.0f };
+    inline constexpr ImVec4 WARN{ 0.800f, 0.420f, 0.286f, 1.0f };
+    inline constexpr ImVec4 BAD{ 0.769f, 0.212f, 0.306f, 1.0f };
+    inline constexpr ImVec4 CARD_BG{ 0.106f, 0.098f, 0.129f, 0.86f };
+    inline constexpr ImVec4 ROW_BG{ 0.075f, 0.071f, 0.090f, 0.90f };
+    inline constexpr ImVec4 CARD_BORDER{ 0.208f, 0.188f, 0.259f, 0.85f };
+    inline constexpr ImVec4 BAR_TRACK{ 0.208f, 0.188f, 0.259f, 0.55f };
+    inline constexpr ImVec4 TEXT_PRIMARY{ 0.918f, 0.894f, 0.863f, 1.0f };
+    inline constexpr ImVec4 TEXT_MUTED{ 0.647f, 0.627f, 0.682f, 1.0f };
+    inline constexpr ImVec4 TEXT_NOTE{ 0.431f, 0.412f, 0.471f, 1.0f };
 
     // A switch kept in a global.
     // The game owns the global, so a page shows what the last card task read.

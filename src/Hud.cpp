@@ -55,33 +55,33 @@ namespace
         .iconGlyph = ICON_GI_POLAR_STAR,
         .defaultMax = 5,
         .notch = 0,
-        .base = Rgb(236, 232, 220),
-        .peak = Rgb(248, 196, 76),
-        .crisis = Rgb(232, 78, 62),
+        .base = Rgb(234, 228, 220),
+        .peak = Rgb(196, 54, 78),
+        .crisis = Rgb(220, 74, 88),
     };
 
     // Visual identity per playable race, shared between the HUD widget and the My Bloodline card
     constexpr std::array<Hud::RaceVisual, 10> RACE_VISUALS{ {
         { Hud::Counter::kMettle, "NordRace", "Sovngarde's Mettle", "SOVNGARDE'S METTLE", "CRISIS SURGE",
-          ICON_GI_BATTLE_AXE, 5, 3, Rgb(188, 214, 236), Rgb(248, 196, 76), Rgb(232, 78, 62) },
+          ICON_GI_BATTLE_AXE, 5, 3, Rgb(176, 206, 232), Rgb(91, 155, 213), Rgb(196, 54, 78) },
         { Hud::Counter::kHistSap, "ArgonianRace", "Hist-Sap Surge", "HIST-SAP SURGE", "HIST AWAKENED",
-          ICON_GI_DROP, 4, 0, Rgb(92, 214, 162), Rgb(148, 255, 196), Rgb(72, 224, 208) },
+          ICON_GI_DROP, 4, 0, Rgb(62, 140, 111), Rgb(92, 198, 154), Rgb(44, 140, 120) },
         { Hud::Counter::kResonance, "HighElfRace", "Aetherial Resonance", "AETHERIAL RESONANCE", "RESONANCE PEAK",
-          ICON_GI_POLAR_STAR, 5, 0, Rgb(122, 188, 255), Rgb(248, 216, 112), Rgb(186, 144, 255) },
+          ICON_GI_POLAR_STAR, 5, 0, Rgb(61, 126, 166), Rgb(91, 155, 213), Rgb(212, 55, 115) },
         { Hud::Counter::kCinderEdge, "DarkElfRace", "Veloth's Flame", "CINDER-EDGE", "VELOTH'S PYRE",
-          ICON_GI_FLAME, 3, 0, Rgb(232, 126, 76), Rgb(255, 192, 82), Rgb(242, 68, 54) },
+          ICON_GI_FLAME, 3, 0, Rgb(212, 102, 72), Rgb(224, 78, 56), Rgb(196, 54, 78) },
         { Hud::Counter::kLegion, "ImperialRace", "Legion Discipline", "LEGION DISCIPLINE", "IMPERIAL FORMATION",
-          ICON_GI_DRAGON_SHIELD, 5, 0, Rgb(224, 188, 128), Rgb(255, 222, 138), Rgb(216, 74, 74) },
+          ICON_GI_DRAGON_SHIELD, 5, 0, Rgb(234, 228, 220), Rgb(196, 54, 78), Rgb(168, 50, 68) },
         { Hud::Counter::kLunarRhythm, "KhajiitRace", "Rhythm of Jone and Jode", "RHYTHM OF JONE & JODE",
-          "JONE'S POUNCE", ICON_GI_MOON, 5, 0, Rgb(212, 184, 242), Rgb(255, 224, 142), Rgb(244, 124, 92) },
+          "JONE'S POUNCE", ICON_GI_MOON, 5, 0, Rgb(196, 188, 204), Rgb(212, 55, 115), Rgb(224, 92, 74) },
         { Hud::Counter::kRiposte, "BretonRace", "Direnni Riposte", "DIRENNI RIPOSTE", "WARD RIPOSTE READY",
-          ICON_GI_WHITE_TOWER, 3, 0, Rgb(138, 168, 242), Rgb(196, 156, 255), Rgb(112, 216, 255) },
+          ICON_GI_WHITE_TOWER, 3, 0, Rgb(59, 115, 185), Rgb(91, 155, 213), Rgb(46, 141, 181) },
         { Hud::Counter::kOathForged, "OrcRace", "Oath-Forged", "OATH-FORGED", "UNBROKEN PARIAH",
-          ICON_GI_ANVIL, 6, 0, Rgb(224, 154, 96), Rgb(240, 86, 58), Rgb(248, 196, 76) },
+          ICON_GI_ANVIL, 6, 0, Rgb(204, 107, 73), Rgb(196, 54, 78), Rgb(224, 74, 62) },
         { Hud::Counter::kShehai, "RedguardRace", "Ansei's Gambit", "ANSEI'S GAMBIT", "SHEHAI MANIFESTED",
-          ICON_GI_CROSSED_SABRES, 3, 0, Rgb(236, 204, 132), Rgb(255, 232, 148), Rgb(108, 196, 255) },
+          ICON_GI_CROSSED_SABRES, 3, 0, Rgb(212, 112, 82), Rgb(196, 54, 78), Rgb(61, 126, 166) },
         { Hud::Counter::kGreenPact, "WoodElfRace", "Green Pact", "GREEN PACT", "MARK OF THE HORN",
-          ICON_GI_STAG_HEAD, 4, 0, Rgb(152, 212, 118), Rgb(234, 210, 96), Rgb(212, 112, 72) },
+          ICON_GI_STAG_HEAD, 4, 0, Rgb(62, 140, 111), Rgb(88, 178, 134), Rgb(204, 107, 73) },
     } };
 
     // FLICK draws on its own thread, so the game thread packs each reading into one atomic and Draw never sees half of one
@@ -379,7 +379,7 @@ namespace
             const ImVec2 boxMax{ boxMin.x + boxW, boxMin.y + boxH };
 
             if (backdrop == Hud::Backdrop::kGlass) {
-                const float rounding = 6.0f * u;
+                const float rounding = 2.0f * u;
                 if (isHot) {
                     const float glowScale = 0.65f + pulse * 0.35f;
                     for (int pass = 3; pass >= 1; --pass) {
@@ -390,9 +390,9 @@ namespace
                                              rounding + spread * 0.5f);
                     }
                 }
-                FUCK::DrawRectFilled(boxMin, boxMax, ImVec4(0.055f, 0.067f, 0.086f, 0.72f * alpha), rounding);
+                FUCK::DrawRectFilled(boxMin, boxMax, ImVec4(0.075f, 0.071f, 0.090f, 0.84f * alpha), rounding);
                 const ImVec4 borderCol =
-                    isHot ? Rgba(activeRgb, (0.55f + pulse * 0.30f) * alpha) : ImVec4(0.855f, 0.839f, 0.80f, 0.24f * alpha);
+                    isHot ? Rgba(activeRgb, (0.55f + pulse * 0.30f) * alpha) : ImVec4(0.208f, 0.188f, 0.259f, 0.82f * alpha);
                 FUCK::DrawRect(boxMin, boxMax, borderCol, rounding, std::max(1.0f, 1.1f * u));
             } else if (backdrop == Hud::Backdrop::kVignette) {
                 const float baseRound = std::min(boxH * 0.45f, 18.0f * u);
@@ -544,7 +544,7 @@ namespace
                 const float ty = curY + segH + 5.0f * u;
                 const float barH = std::max(2.0f, 2.5f * u);
                 const float tw = colRight - colX;
-                const float rounding = barH * 0.5f;
+                const float rounding = 1.0f * u;
 
                 FUCK::DrawRectFilled(ImVec2(colX, ty), ImVec2(colX + tw, ty + barH),
                                      ImVec4(1.0f, 1.0f, 1.0f, 0.14f * alpha), rounding);

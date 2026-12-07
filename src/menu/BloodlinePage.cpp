@@ -27,7 +27,7 @@ namespace MenuDetail
         {
             const ImVec2 size = MeasurePill(a_text, a_u);
             const ImVec2 max{ a_pos.x + size.x, a_pos.y + size.y };
-            const float rounding = 4.0f * a_u;
+            const float rounding = 2.0f * a_u;
 
             FUCK::DrawRectFilled(a_pos, max, ImVec4(a_color.x, a_color.y, a_color.z, 0.16f), rounding);
             FUCK::DrawRect(a_pos, max, ImVec4(a_color.x, a_color.y, a_color.z, 0.36f), rounding, 1.0f);
@@ -49,7 +49,7 @@ namespace MenuDetail
             const float pad = 12.0f * a_u;
             const float embSize = 44.0f * a_u;
             const float embGap = 12.0f * a_u;
-            const float rounding = 6.0f * a_u;
+            const float rounding = 2.0f * a_u;
             const float rowGap = 5.0f * a_u;
 
             const std::string title =
@@ -104,8 +104,8 @@ namespace MenuDetail
 
             const ImVec2 embMin{ cardMin.x + pad, cardMin.y + (cardH - embSize) * 0.5f };
             const ImVec2 embMax{ embMin.x + embSize, embMin.y + embSize };
-            FUCK::DrawRectFilled(embMin, embMax, ROW_BG, 5.0f * a_u);
-            FUCK::DrawRect(embMin, embMax, ImVec4(accent.x, accent.y, accent.z, 0.55f), 5.0f * a_u, 1.2f);
+            FUCK::DrawRectFilled(embMin, embMax, ROW_BG, 2.0f * a_u);
+            FUCK::DrawRect(embMin, embMax, ImVec4(accent.x, accent.y, accent.z, 0.55f), 2.0f * a_u, 1.2f);
 
             const char* glyph = (visual && visual->iconGlyph && *visual->iconGlyph) ? visual->iconGlyph : nullptr;
             if (glyph) {
@@ -330,8 +330,8 @@ namespace MenuDetail
             const float localLeft = FUCK::GetCursorPos().x;
             const ImVec2 min = FUCK::GetCursorScreenPos();
             const ImVec2 max{ min.x + availW, min.y + totalH };
-            FUCK::DrawRectFilled(min, max, ROW_BG, 5.0f * a_u);
-            FUCK::DrawRect(min, max, CARD_BORDER, 5.0f * a_u, 1.0f);
+            FUCK::DrawRectFilled(min, max, ROW_BG, 2.0f * a_u);
+            FUCK::DrawRect(min, max, CARD_BORDER, 2.0f * a_u, 1.0f);
 
             FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.56f);
             FUCK::PushTextWrapPos(localLeft + padX + wrapW);
@@ -356,7 +356,7 @@ namespace MenuDetail
             const float padX = 12.0f * a_u;
             const float padY = 9.0f * a_u;
             const float gap = 6.0f * a_u;
-            const float rounding = 5.0f * a_u;
+            const float rounding = 2.0f * a_u;
             const float fullWrapW = std::max(40.0f * a_u, availW - padX * 2.0f);
 
             // Stack the status pill above the drawback copy on narrow layouts so long status badges never crush the description
@@ -446,7 +446,7 @@ namespace MenuDetail
                 const float barW =
                     barInline ? std::max(20.0f * a_u, fullWrapW - progLabelSize.x - 12.0f * a_u) : fullWrapW;
                 const float barY = barInline ? (curY + (barRowH - barTrackH) * 0.5f) : curY;
-                const float barRound = barTrackH * 0.5f;
+                const float barRound = 1.0f * a_u;
 
                 FUCK::DrawRectFilled(ImVec2(barX, barY), ImVec2(barX + barW, barY + barTrackH), BAR_TRACK, barRound);
                 const float frac = std::clamp(a_line.progress, 0.0f, 1.0f);
