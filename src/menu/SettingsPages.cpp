@@ -11,6 +11,7 @@
 #include "Hud.h"
 #include "Racials.h"
 #include "Settings.h"
+#include "TargetOverlay.h"
 
 namespace MenuDetail
 {
@@ -274,8 +275,67 @@ namespace MenuDetail
                 FUCK::EndDisabled();
 
                 FUCK::Spacing();
+                bool targetIndicators = TargetOverlay::Enabled();
+                if (FUCK::Checkbox("Target Debuff Indicators", &targetIndicators)) {
+                    TargetOverlay::SetEnabled(targetIndicators);
+                }
+                FUCK::SetTooltip(
+                    "Shows a compact world-space crest with a perimeter timer on enemies carrying your racial debuffs\n"
+                    "(Mark of the Horn, Ash-Brand, Counter-Seal Silence, Corrosive Venom, Shattered Guard, and Bleeding).");
+
+                FUCK::BeginDisabled(!targetIndicators);
+
+                int indPlacement = static_cast<int>(TargetOverlay::CurrentPlacement());
+                const char* indPlacements[] = { "Auto", "Beside Bar (Right)", "Above Head", "On Torso" };
+                if (FUCK::Combo("Indicator Position", &indPlacement, indPlacements,
+                                static_cast<int>(std::size(indPlacements)))) {
+                    TargetOverlay::SetPlacement(static_cast<TargetOverlay::Placement>(indPlacement));
+                }
+                FUCK::SetTooltip(
+                    "Auto: places the crest to the right of TrueHUD's health bar (clear of names and Floating Subtitles), "
+                    "or above the head when TrueHUD is absent.\n"
+                    "Beside Bar (Right): locks to the right side of the floating health bar.\n"
+                    "Above Head: centered above the target's head.\n"
+                    "On Torso: centered on the target's chest.");
+
+                float indScale = TargetOverlay::Scale();
+                if (FUCK::SliderFloat("Indicator Scale", &indScale, TargetOverlay::MIN_SCALE, TargetOverlay::MAX_SCALE,
+                                      "%.2fx")) {
+                    TargetOverlay::SetScale(indScale, false);
+                }
+                FUCK::SetTooltip("Scales the target debuff crest.");
+                if (FUCK::IsItemDeactivatedAfterEdit()) {
+                    TargetOverlay::SetScale(TargetOverlay::Scale(), true);
+                }
+
+                float indOffX = TargetOverlay::OffsetX();
+                if (FUCK::SliderFloat("Indicator Offset X", &indOffX, TargetOverlay::MIN_OFFSET_X,
+                                      TargetOverlay::MAX_OFFSET_X, "%.0f px")) {
+                    TargetOverlay::SetOffsetX(indOffX, false);
+                }
+                FUCK::SetTooltip(
+                    "Horizontal screen-space nudge scaled with target distance so the crest aligns cleanly with custom health bar widths.");
+                if (FUCK::IsItemDeactivatedAfterEdit()) {
+                    TargetOverlay::SetOffsetX(TargetOverlay::OffsetX(), true);
+                }
+
+                float indOffY = TargetOverlay::OffsetY();
+                if (FUCK::SliderFloat("Indicator Offset Y", &indOffY, TargetOverlay::MIN_OFFSET_Y,
+                                      TargetOverlay::MAX_OFFSET_Y, "%.0f px")) {
+                    TargetOverlay::SetOffsetY(indOffY, false);
+                }
+                FUCK::SetTooltip(
+                    "Vertical screen-space nudge scaled with target distance (negative moves up, positive moves down).");
+                if (FUCK::IsItemDeactivatedAfterEdit()) {
+                    TargetOverlay::SetOffsetY(TargetOverlay::OffsetY(), true);
+                }
+
+                FUCK::EndDisabled();
+
+                FUCK::Spacing();
                 if (FUCK::Button("Reset to Defaults")) {
                     Hud::ResetDefaults();
+                    TargetOverlay::ResetDefaults();
 
                     Post(s.racialNegatives, s.negativesView, GLOBAL_RACIAL_NEGATIVES, "RacialDrawbacks", 1.0f);
                     s.drawbackMastery = true;

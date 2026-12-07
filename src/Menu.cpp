@@ -12,6 +12,7 @@
 
 #include "Hud.h"
 #include "Settings.h"
+#include "TargetOverlay.h"
 
 namespace MenuDetail
 {
@@ -203,5 +204,6 @@ namespace Menu
         logger::info("Menu: registered 4 FLICK pages under Provenance.");
 
         Hud::Register();
+        TargetOverlay::Register();
     }
 }

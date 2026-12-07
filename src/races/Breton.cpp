@@ -9,6 +9,7 @@
 #include <unordered_map>
 
 #include "Notify.h"
+#include "TargetOverlay.h"
 
 // The ward hit event is only forward-declared in our headers, so define its layout here
 namespace RE
@@ -236,6 +237,7 @@ namespace
         if (liveTarget) {
             SetActorSilenced(a_victim->GetFormID(), SILENCE_DURATION);
             a_victim->InterruptCast(false);
+            TargetOverlay::Track(a_victim, TargetOverlay::Kind::kBretonSilence, nullptr, SILENCE_DURATION);
         }
 
         {

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Notify.h"
+#include "TargetOverlay.h"
 
 namespace
 {
@@ -135,6 +136,7 @@ namespace
             }
             if (a_victim && g_forms.riposteShatterSpell) {
                 Hub::CastOn(g_forms.riposteShatterSpell, a_imperial, a_victim);
+                TargetOverlay::Track(a_victim, TargetOverlay::Kind::kImperialShatter, g_forms.riposteShatterSpell, 6.0f);
             }
             for (const auto& ally : allies) {
                 Hub::CastOn(g_forms.riposteRallySpell, a_imperial, ally.get());

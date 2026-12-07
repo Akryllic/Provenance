@@ -7,6 +7,7 @@
 
 #include "Menu.h"
 #include "Notify.h"
+#include "TargetOverlay.h"
 
 namespace
 {
@@ -277,6 +278,8 @@ namespace
 
         OwnCastGuard guard;
         Hub::CastOn(hitSpell, a_dunmer, a_victim);
+        TargetOverlay::Track(a_victim, TargetOverlay::Kind::kDunmerAshBrand, hitSpell, 5.0f,
+                             static_cast<std::uint8_t>(std::clamp(g_ashBrandTier, 1, DUNMER_MAX_STACKS)));
         logger::debug("power: Ash-Brand tier {} seared {}", g_ashBrandTier, Hub::Who(a_victim));
     }
 

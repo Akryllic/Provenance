@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "Notify.h"
+#include "TargetOverlay.h"
 
 namespace
 {
@@ -32,6 +33,7 @@ namespace
 
     constexpr const char* POUNCE_MESSAGE = "Jone's Pounce!";
     constexpr const char* ARTERY_REND_MESSAGE = "Artery Rend!";
+    constexpr const char* STANCES_PLUGIN = "The Art of Stances.esp";
 
     struct Forms
     {
@@ -43,6 +45,8 @@ namespace
         RE::SpellItem* arteryStaggerSpell{ nullptr };
         RE::BGSKeyword* poeWeapBleed{ nullptr };
         RE::BGSKeyword* simonrimBleed{ nullptr };
+        RE::SpellItem* stancesBleedSpell{ nullptr };
+        RE::EffectSetting* stancesBleedEffect{ nullptr };
     };
 
     Forms g_forms;
@@ -146,6 +150,9 @@ namespace
     {
         if (!a_victim) return false;
         if (g_forms.bleedSpell && Hub::HasActiveEffectFrom(a_victim, g_forms.bleedSpell)) {
+            return true;
+        }
+        if (g_forms.stancesBleedSpell && Hub::HasActiveEffectFrom(a_victim, g_forms.stancesBleedSpell)) {
             return true;
         }
         if (g_forms.poeWeapBleed || g_forms.simonrimBleed) {
@@ -260,6 +267,16 @@ namespace Racials::Khajiit
         // Optional keywords so Paths of Empyrean and Adamant weapon bleeds count for Artery Rend too
         g_forms.poeWeapBleed = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("PoE_K_WeapBleed");
         g_forms.simonrimBleed = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("MAG_MagicDamageBleed");
+
+        // Optional interop for The Art of Stances Claws of Hawk bleed, whose MGEF carries no bleed keywords
+        if (auto* data = RE::TESDataHandler::GetSingleton();
+            data && (data->LookupLoadedModByName(STANCES_PLUGIN) || data->LookupLoadedLightModByName(STANCES_PLUGIN))) {
+            g_forms.stancesBleedSpell = data->LookupForm<RE::SpellItem>(0x936, STANCES_PLUGIN);
+            g_forms.stancesBleedEffect = data->LookupForm<RE::EffectSetting>(0x937, STANCES_PLUGIN);
+            if (g_forms.stancesBleedSpell) {
+                logger::info("Racials: The Art of Stances detected, Claws of Hawk bleed feeds Artery Rend.");
+            }
+        }
     }
 
     bool ResolveExtraValues(bool a_avgPresent)
@@ -431,6 +448,7 @@ namespace Racials::Khajiit
                 OwnCastGuard guard;
                 Hub::CastOn(g_forms.bleedSpell, a_hit.aggressor, a_hit.victim);
             }
+            TargetOverlay::Track(a_hit.victim, TargetOverlay::Kind::kKhajiitBleed, nullptr, 5.0f);
             logger::debug("power: Khajiit Bleed applied to {}", Hub::Who(a_hit.victim));
         }
 
@@ -462,6 +480,58 @@ namespace Racials::Khajiit
             }
             AddStacks(a_hit.aggressor, gain, reason);
         }
+    }
+
+    void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply)
+    {
+        if (g_castingOwnSpell || !a_apply.casterIsPlayer || !a_apply.liveVictim || !a_apply.effect) return;
+
+        // Track external bleeds recognized by Artery Rend so Khajiit see bleeding targets even without claws or daggers
+        if (g_forms.stancesBleedSpell && g_forms.stancesBleedEffect && a_apply.effect == g_forms.stancesBleedEffect) {
+            if (Hub::HasPerk(a_apply.caster, g_forms.perk)) {
+                TargetOverlay::Track(a_apply.target, TargetOverlay::Kind::kKhajiitBleed, nullptr, 10.0f);
+            }
+            return;
+        }
+        if (g_forms.poeWeapBleed && a_apply.effect->HasKeyword(g_forms.poeWeapBleed)) {
+            if (Hub::HasPerk(a_apply.caster, g_forms.perk)) {
+                TargetOverlay::Track(a_apply.target, TargetOverlay::Kind::kKhajiitBleed, nullptr, 7.0f);
+            }
+            return;
+        }
+        if (g_forms.simonrimBleed && a_apply.effect->HasKeyword(g_forms.simonrimBleed)) {
+            if (Hub::HasPerk(a_apply.caster, g_forms.perk)) {
+                TargetOverlay::Track(a_apply.target, TargetOverlay::Kind::kKhajiitBleed, nullptr, 5.0f);
+            }
+        }
+    }
+
+    float BleedRemainingFraction(RE::Actor* a_victim)
+    {
+        if (!a_victim) return -1.0f;
+        auto* magicTarget = a_victim->AsMagicTarget();
+        auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+        if (!effects) return -1.0f;
+
+        float best = -1.0f;
+        for (const auto* effect : *effects) {
+            if (!effect || effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled) ||
+                effect->duration <= 0.0f || effect->elapsedSeconds >= effect->duration) {
+                continue;
+            }
+            bool matched = (g_forms.bleedSpell && effect->spell == g_forms.bleedSpell) ||
+                           (g_forms.stancesBleedSpell && effect->spell == g_forms.stancesBleedSpell);
+            if (!matched && (g_forms.poeWeapBleed || g_forms.simonrimBleed)) {
+                if (const auto* base = effect->GetBaseObject()) {
+                    matched = (g_forms.poeWeapBleed && base->HasKeyword(g_forms.poeWeapBleed)) ||
+                              (g_forms.simonrimBleed && base->HasKeyword(g_forms.simonrimBleed));
+                }
+            }
+            if (!matched) continue;
+            const float frac = std::clamp(1.0f - effect->elapsedSeconds / effect->duration, 0.0f, 1.0f);
+            best = std::max(best, frac);
+        }
+        return best;
     }
 
     void OnPlayerDying(RE::Actor* a_player, RE::Actor* a_victim)

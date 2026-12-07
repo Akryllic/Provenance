@@ -1,6 +1,7 @@
 #include "PCH.h"
 #include "RacialSinks.h"
 #include "RacialsInternal.h"
+#include "TargetOverlay.h"
 
 #include <format>
 
@@ -372,12 +373,15 @@ namespace
                 return RE::BSEventNotifyControl::kContinue;
             }
 
+            auto* dying = a_event->actorDying ? a_event->actorDying->As<RE::Actor>() : nullptr;
+            if (dying) {
+                TargetOverlay::Untrack(dying);
+            }
+
             auto* player = Hub::Player();
             if (!player || a_event->actorKiller.get() != player) {
                 return RE::BSEventNotifyControl::kContinue;
             }
-
-            auto* dying = a_event->actorDying ? a_event->actorDying->As<RE::Actor>() : nullptr;
 
             // Dying fires right on the killing blow, before killmoves or slow death animations finish
             if (!a_event->dead) {
@@ -517,6 +521,7 @@ namespace
             Racials::Argonian::OnMagicEffectApply(apply);
             Racials::Altmer::OnMagicEffectApply(apply);
             Racials::Dunmer::OnMagicEffectApply(apply);
+            Racials::Khajiit::OnMagicEffectApply(apply);
             Racials::Breton::OnMagicEffectApply(apply);
 
             return RE::BSEventNotifyControl::kContinue;

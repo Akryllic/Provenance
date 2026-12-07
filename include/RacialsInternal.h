@@ -249,8 +249,10 @@ namespace Racials::Khajiit
     void DecayStep(RE::Actor* a_player);
     void OnLeaveCombat(RE::Actor* a_actor);
     void OnHitDealt(const Internal::HitContext& a_hit);
+    void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply);
     void OnPlayerDodge(RE::Actor* a_player);
     void OnPlayerDying(RE::Actor* a_player, RE::Actor* a_victim);
+    [[nodiscard]] float BleedRemainingFraction(RE::Actor* a_victim);
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);

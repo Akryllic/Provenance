@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "Notify.h"
+#include "TargetOverlay.h"
 
 namespace
 {
@@ -129,6 +130,7 @@ namespace
             OwnCastGuard guard;
             Hub::CastOn(g_forms.corrosiveVenom, a_argonian, a_victim);
         }
+        TargetOverlay::Track(a_victim, TargetOverlay::Kind::kArgonianVenom, g_forms.corrosiveVenom, 6.0f);
         Notify::Show(CORROSIVE_MESSAGE);
         logger::debug("power: Corrosive Venom applied to \"{}\" via {}", Hub::Who(a_victim), a_why);
     }

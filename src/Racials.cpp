@@ -20,6 +20,7 @@
 #include "CallSite.h"
 #include "Hud.h"
 #include "Settings.h"
+#include "TargetOverlay.h"
 
 namespace
 {
@@ -379,6 +380,7 @@ namespace
             const float delta = RE::GetSecondsSinceLastFrame();
             TickDecay(delta, player);
             TickHud(delta, player);
+            TargetOverlay::Tick(delta, player);
         }
 
         static inline REL::Relocation<decltype(thunk)> func;
@@ -503,7 +505,7 @@ namespace Racials::Internal
     {
         bool found = false;
         ForEachEffectFrom(a_actor, a_spell, [&found](RE::ActiveEffect* a_effect) {
-            found = !a_effect->flags.any(RE::ActiveEffect::Flag::kInactive);
+            found = !a_effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled);
             return found;
         });
         return found;
@@ -513,7 +515,8 @@ namespace Racials::Internal
     {
         float best = -1.0f;
         ForEachEffectFrom(a_actor, a_spell, [&best](RE::ActiveEffect* a_effect) {
-            if (a_effect->flags.any(RE::ActiveEffect::Flag::kInactive) || a_effect->duration <= 0.0f) {
+            if (a_effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled) ||
+                a_effect->duration <= 0.0f || a_effect->elapsedSeconds >= a_effect->duration) {
                 return false;
             }
             const float rem = std::clamp(1.0f - a_effect->elapsedSeconds / a_effect->duration, 0.0f, 1.0f);
@@ -731,6 +734,7 @@ namespace Racials::Internal
         if (a_open) {
             g_hudActive = false;
             Hud::Clear();
+            TargetOverlay::Clear();
         }
     }
 }
@@ -821,6 +825,7 @@ namespace Racials
         g_playerFlagsDirty = true;
         g_playerEffectsChanged.store(false, std::memory_order_release);
         Hud::Clear();
+        TargetOverlay::Clear();
     }
 
     void OnGameLoaded(bool a_newGame)
@@ -843,6 +848,7 @@ namespace Racials
         g_playerFlagsDirty = true;
         g_playerEffectsChanged.store(false, std::memory_order_release);
         Hud::Clear();
+        TargetOverlay::Clear();
 
         Sinks::OnGameLoaded();
         ReconcilePlayerBaseOffsets(false);

@@ -5,6 +5,7 @@
 
 #include "GreenPact.h"
 #include "Menu.h"
+#include "TargetOverlay.h"
 
 namespace
 {
@@ -146,6 +147,7 @@ namespace Racials::Bosmer
                 OwnCastGuard guard;
                 Hub::CastOn(g_forms.markSpell, a_hit.aggressor, a_hit.victim);
                 g_markedTarget = a_hit.victim->GetHandle();
+                TargetOverlay::Track(a_hit.victim, TargetOverlay::Kind::kBosmerMark, g_forms.markSpell, 6.0f);
                 Hub::MarkHudDirty();
                 logger::debug("power: Mark of the Horn {} on {}", wasMarked ? "refreshed" : "branded",
                               Hub::Who(a_hit.victim));
