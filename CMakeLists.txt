@@ -90,7 +90,7 @@ if(NOT DEFINED LUMINA_MOD_FOLDER)
 endif()
 if(IS_DIRECTORY "${LUMINA_MOD_FOLDER}")
   copyOutputs("${LUMINA_MOD_FOLDER}")
-  # Keep the deployed Arcane Nine, emblem atlases, and open-perm VFX meshes/textures locked to data/
+  # Keep the deployed Arcane Nine, emblem atlases, and LightPlacer JSON locked to data/; VFX meshes/textures ship in Provenance.bsa
   add_custom_command(
     TARGET "${PROJECT_NAME}"
     POST_BUILD
@@ -101,14 +101,6 @@ if(IS_DIRECTORY "${LUMINA_MOD_FOLDER}")
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
       "${PROJECT_SOURCE_DIR}/data/Interface/Provenance/emblem_atlas.png"
       "${LUMINA_MOD_FOLDER}/Interface/Provenance/emblem_atlas.png"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${LUMINA_MOD_FOLDER}/meshes/Provenance/vfx"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory
-      "${PROJECT_SOURCE_DIR}/data/meshes/Provenance/vfx"
-      "${LUMINA_MOD_FOLDER}/meshes/Provenance/vfx"
-    COMMAND "${CMAKE_COMMAND}" -E make_directory "${LUMINA_MOD_FOLDER}/textures/Provenance/vfx"
-    COMMAND "${CMAKE_COMMAND}" -E copy_directory
-      "${PROJECT_SOURCE_DIR}/data/textures/Provenance/vfx"
-      "${LUMINA_MOD_FOLDER}/textures/Provenance/vfx"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${LUMINA_MOD_FOLDER}/LightPlacer/Provenance"
     COMMAND "${CMAKE_COMMAND}" -E copy_directory
       "${PROJECT_SOURCE_DIR}/data/LightPlacer/Provenance"
