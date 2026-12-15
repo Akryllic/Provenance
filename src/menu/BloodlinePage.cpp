@@ -23,19 +23,26 @@ namespace MenuDetail
             return { ts.x + 14.0f * a_u, ts.y + 6.0f * a_u };
         }
 
-        void DrawPill(const ImVec2& a_pos, const char* a_text, const ImVec4& a_color, float a_u)
+        void DrawPill(const ImVec2& a_pos, const char* a_text, const ImVec4& a_ink, const ImVec4& a_edge, float a_u)
         {
+            const auto& theme = Theme::Current();
             const ImVec2 size = MeasurePill(a_text, a_u);
             const ImVec2 max{ a_pos.x + size.x, a_pos.y + size.y };
-            const float rounding = 2.0f * a_u;
+            const float rounding = theme.cardRounding * a_u;
 
-            FUCK::DrawRectFilled(a_pos, max, ImVec4(a_color.x, a_color.y, a_color.z, 0.16f), rounding);
-            FUCK::DrawRect(a_pos, max, ImVec4(a_color.x, a_color.y, a_color.z, 0.36f), rounding, 1.0f);
+            FUCK::DrawRectFilled(a_pos, max, ImVec4(a_edge.x, a_edge.y, a_edge.z, theme.pillFillAlpha), rounding);
+            FUCK::DrawRect(a_pos, max, ImVec4(a_edge.x, a_edge.y, a_edge.z, theme.pillEdgeAlpha), rounding, 1.0f);
 
             FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kBold), 0.48f);
             FUCK::SetCursorScreenPos(ImVec2(a_pos.x + 7.0f * a_u, a_pos.y + 3.0f * a_u));
-            FUCK::TextColored(a_color, "%s", a_text);
+            FUCK::TextColored(a_ink, "%s", a_text);
             FUCK::PopFont();
+        }
+
+        void DrawTonePill(const ImVec2& a_pos, const char* a_text, Theme::StatusTone a_tone, float a_u)
+        {
+            const auto& theme = Theme::Current();
+            DrawPill(a_pos, a_text, Theme::ToneInk(theme, a_tone), Theme::ToneEdge(theme, a_tone), a_u);
         }
 
         void DrawHeaderCard(const Card& a_card, float a_u)
@@ -43,13 +50,14 @@ namespace MenuDetail
             const float availW = FUCK::GetContentRegionAvail().x;
             if (availW <= 1.0f) return;
 
+            const auto& theme = Theme::Current();
             const auto* visual = Hud::VisualForRace(a_card.baseRaceId);
-            const ImVec4 accent = visual ? VisualColor(visual->peak) : WARN;
+            const ImVec4 accent = visual ? VisualColor(visual->peak) : theme.warnInk;
 
             const float pad = 12.0f * a_u;
             const float embSize = 44.0f * a_u;
             const float embGap = 12.0f * a_u;
-            const float rounding = 2.0f * a_u;
+            const float rounding = theme.cardRounding * a_u;
             const float rowGap = 5.0f * a_u;
 
             const std::string title =
@@ -59,7 +67,8 @@ namespace MenuDetail
 
             const char* masteryText =
                 !a_card.drawbacksOn ? "DRAWBACKS OFF" : (a_card.masteryOn ? "MASTERY ON" : "MASTERY OFF");
-            const ImVec4 masteryCol = (!a_card.drawbacksOn || a_card.masteryOn) ? GOOD : WARN;
+            const Theme::StatusTone masteryTone =
+                (!a_card.drawbacksOn || a_card.masteryOn) ? Theme::StatusTone::kGood : Theme::StatusTone::kWarn;
             const ImVec2 masteryPill = MeasurePill(masteryText, a_u);
             const ImVec2 livePill =
                 !a_card.livePillText.empty() ? MeasurePill(a_card.livePillText.c_str(), a_u) : ImVec2{};
@@ -99,22 +108,25 @@ namespace MenuDetail
             const ImVec2 cardMin = FUCK::GetCursorScreenPos();
             const ImVec2 cardMax{ cardMin.x + availW, cardMin.y + cardH };
 
-            FUCK::DrawRectFilled(cardMin, cardMax, CARD_BG, rounding);
-            FUCK::DrawRect(cardMin, cardMax, CARD_BORDER, rounding, 1.0f);
+            FUCK::DrawRectFilled(cardMin, cardMax, theme.cardBg, rounding);
+            FUCK::DrawRect(cardMin, cardMax, theme.cardBorder, rounding, 1.0f);
 
             const ImVec2 embMin{ cardMin.x + pad, cardMin.y + (cardH - embSize) * 0.5f };
             const ImVec2 embMax{ embMin.x + embSize, embMin.y + embSize };
-            FUCK::DrawRectFilled(embMin, embMax, ROW_BG, 2.0f * a_u);
-            FUCK::DrawRect(embMin, embMax, ImVec4(accent.x, accent.y, accent.z, 0.55f), 2.0f * a_u, 1.2f);
+            FUCK::DrawRectFilled(embMin, embMax, theme.rowBg, rounding);
+            FUCK::DrawRect(embMin, embMax, ImVec4(accent.x, accent.y, accent.z, 0.55f), rounding, 1.2f);
 
-            const char* glyph = (visual && visual->iconGlyph && *visual->iconGlyph) ? visual->iconGlyph : nullptr;
-            if (glyph) {
-                FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kGameIcons), 0.80f);
-                const ImVec2 gs = FUCK::CalcTextSize(glyph);
-                FUCK::SetCursorScreenPos(
-                    ImVec2(embMin.x + (embSize - gs.x) * 0.5f, embMin.y + (embSize - gs.y) * 0.5f));
-                FUCK::TextColored(accent, "%s", glyph);
-                FUCK::PopFont();
+            if (visual) {
+                const ImVec2 embCenter{ embMin.x + embSize * 0.5f, embMin.y + embSize * 0.5f };
+                if (!EmblemAtlas::Draw(visual->emblemIcon, embCenter, embSize * 0.62f, accent) &&
+                    visual->iconGlyph && *visual->iconGlyph) {
+                    FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kGameIcons), 0.80f);
+                    const ImVec2 gs = FUCK::CalcTextSize(visual->iconGlyph);
+                    FUCK::SetCursorScreenPos(
+                        ImVec2(embMin.x + (embSize - gs.x) * 0.5f, embMin.y + (embSize - gs.y) * 0.5f));
+                    FUCK::TextColored(accent, "%s", visual->iconGlyph);
+                    FUCK::PopFont();
+                }
             }
 
             const float textX = cardMin.x + textLeftOffset;
@@ -123,13 +135,13 @@ namespace MenuDetail
             FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kBold), 0.68f);
             FUCK::PushTextWrapPos(localLeft + textLeftOffset + titleWrapW);
             FUCK::SetCursorScreenPos(ImVec2(textX, curY + (topRowH - titleSize.y) * 0.5f));
-            FUCK::TextColored(TEXT_PRIMARY, "%s", title.c_str());
+            FUCK::TextColored(theme.textPrimary, "%s", title.c_str());
             FUCK::PopTextWrapPos();
             FUCK::PopFont();
 
             if (masteryInline) {
-                DrawPill(ImVec2(cardMax.x - pad - masteryPill.x, curY + (topRowH - masteryPill.y) * 0.5f), masteryText,
-                         masteryCol, a_u);
+                DrawTonePill(ImVec2(cardMax.x - pad - masteryPill.x, curY + (topRowH - masteryPill.y) * 0.5f),
+                             masteryText, masteryTone, a_u);
             }
             curY += topRowH;
 
@@ -137,16 +149,23 @@ namespace MenuDetail
                 curY += rowGap;
                 float pillX = textX;
                 if (!a_card.livePillText.empty()) {
-                    DrawPill(ImVec2(pillX, curY + (badgeRowH - livePill.y) * 0.5f), a_card.livePillText.c_str(),
-                             a_card.livePillColor, a_u);
+                    const ImVec2 pillPos{ pillX, curY + (badgeRowH - livePill.y) * 0.5f };
+                    if (a_card.livePillRgb) {
+                        const ImVec4 c = VisualColor(*a_card.livePillRgb);
+                        DrawPill(pillPos, a_card.livePillText.c_str(), c, c, a_u);
+                    } else {
+                        DrawTonePill(pillPos, a_card.livePillText.c_str(), a_card.livePillTone, a_u);
+                    }
                     pillX += livePill.x + 6.0f * a_u;
                 }
                 if (a_card.isVampire) {
-                    DrawPill(ImVec2(pillX, curY + (badgeRowH - vampPill.y) * 0.5f), "VAMPIRE", BAD, a_u);
+                    DrawTonePill(ImVec2(pillX, curY + (badgeRowH - vampPill.y) * 0.5f), "VAMPIRE",
+                                 Theme::StatusTone::kBad, a_u);
                     pillX += vampPill.x + 6.0f * a_u;
                 }
                 if (!masteryInline) {
-                    DrawPill(ImVec2(pillX, curY + (badgeRowH - masteryPill.y) * 0.5f), masteryText, masteryCol, a_u);
+                    DrawTonePill(ImVec2(pillX, curY + (badgeRowH - masteryPill.y) * 0.5f), masteryText, masteryTone,
+                                 a_u);
                 }
                 curY += badgeRowH;
             }
@@ -156,7 +175,7 @@ namespace MenuDetail
                 FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.54f);
                 FUCK::PushTextWrapPos(localLeft + textLeftOffset + fullRightW);
                 FUCK::SetCursorScreenPos(ImVec2(textX, curY));
-                FUCK::TextColored(TEXT_MUTED, "%s", a_card.statsSummary.c_str());
+                FUCK::TextColored(theme.textMuted, "%s", a_card.statsSummary.c_str());
                 FUCK::PopTextWrapPos();
                 FUCK::PopFont();
             }
@@ -171,37 +190,38 @@ namespace MenuDetail
             const float availW = FUCK::GetContentRegionAvail().x;
             if (availW <= 1.0f) return;
 
+            const auto& theme = Theme::Current();
             const auto& snap = a_card.snap;
             std::vector<std::pair<std::string, ImVec4>> rows;
 
             if (!snap.avgReady) {
-                rows.emplace_back("Actor Value Generator missing: stack counters are inert.", BAD);
+                rows.emplace_back("Actor Value Generator missing: stack counters are inert.", theme.badInk);
             }
             for (const auto& missing : a_card.missingPerks) {
-                rows.emplace_back(std::format("Missing perk in load order: {}", missing), BAD);
+                rows.emplace_back(std::format("Missing perk in load order: {}", missing), theme.badInk);
             }
             if (a_card.versatileUnpatched) {
                 rows.emplace_back(
                     "Apprentice Versatile Trait detected without an active Provenance Apprentice patch: racial passives and drawbacks remain active.",
-                    WARN);
+                    theme.warnInk);
             }
             if (a_card.versatileActive) {
                 rows.emplace_back(
                     "Apprentice Versatile Trait active: racial bloodline passive and drawbacks are traded for +50 Health, Magicka, and Stamina.",
-                    SUPPRESSED);
+                    theme.suppressedInk);
             } else if (!a_card.activePerks.empty()) {
                 std::string joined;
                 for (const auto& active : a_card.activePerks) {
                     AppendPart(joined, active);
                 }
-                rows.emplace_back(std::format("Active Racial Perks: {}", joined), GOOD);
+                rows.emplace_back(std::format("Active Racial Perks: {}", joined), theme.goodInk);
             } else if (a_card.missingPerks.empty()) {
-                rows.emplace_back("Active Racial Perks: none active on this character.", TEXT_MUTED);
+                rows.emplace_back("Active Racial Perks: none active on this character.", theme.textMuted);
             }
 
             if (!a_card.versatileActive && a_card.baseRaceId == "NordRace") {
                 if (!snap.mettleReady) {
-                    rows.emplace_back("Sovngarde's Mettle counter missing from AVG configuration.", BAD);
+                    rows.emplace_back("Sovngarde's Mettle counter missing from AVG configuration.", theme.badInk);
                 } else {
                     const char* crisisState =
                         snap.crisisActive ? "Active" : (snap.crisisUsedThisFight ? "Spent this fight" : "Ready");
@@ -209,22 +229,22 @@ namespace MenuDetail
                         std::format("Sovngarde's Mettle: {} / 5  |  Crisis: {}  |  Thu'um Rekindled: {:.1f}s ({})",
                                     snap.mettleStacks, crisisState, snap.voiceRecovery,
                                     snap.thuumCutThisRecovery ? "Cut used" : "Cut ready"),
-                        TEXT_MUTED);
+                        theme.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "ArgonianRace") {
                 if (!snap.histSapReady) {
-                    rows.emplace_back("Hist-Sap Surge counter missing from AVG configuration.", BAD);
+                    rows.emplace_back("Hist-Sap Surge counter missing from AVG configuration.", theme.badInk);
                 } else {
                     const char* purgeState = snap.histSapCrisisActive
                                                  ? "Active"
                                                  : (snap.histSapCrisisUsedThisFight ? "Spent this fight" : "Ready");
                     rows.emplace_back(
                         std::format("Hist-Sap Surge: {} / 4  |  Hist Purge: {}", snap.histSapStacks, purgeState),
-                        TEXT_MUTED);
+                        theme.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "HighElfRace") {
                 if (!snap.resonanceReady) {
-                    rows.emplace_back("Aetherial Resonance counter missing from AVG configuration.", BAD);
+                    rows.emplace_back("Aetherial Resonance counter missing from AVG configuration.", theme.badInk);
                 } else {
                     const char* convState = snap.convergenceActive
                                                 ? "Active"
@@ -232,50 +252,58 @@ namespace MenuDetail
                     rows.emplace_back(std::format("Aetherial Resonance: {} / 5  |  Convergence: {}{}",
                                                   snap.resonanceStacks, convState,
                                                   snap.bloodRitualActive ? "  |  Blood Ritual (Health %)" : ""),
-                                      TEXT_MUTED);
+                                      theme.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "OrcRace") {
                 if (!snap.oathForgedReady) {
-                    rows.emplace_back("Oath-Forged counter missing from AVG configuration.", BAD);
+                    rows.emplace_back("Oath-Forged counter missing from AVG configuration.", theme.badInk);
                 } else {
                     const char* pariahState = snap.pariahActive ? "Active" : "Inactive";
                     rows.emplace_back(
                         std::format("Oath-Forged: {} / 6  |  Unbroken Pariah: {}", snap.orcStacks, pariahState),
-                        snap.pariahActive ? SUPPRESSED : TEXT_MUTED);
+                        snap.pariahActive ? theme.suppressedInk : theme.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "WoodElfRace") {
                 if (!snap.greenPactReady) {
-                    rows.emplace_back("Green Pact counter missing from AVG configuration.", BAD);
+                    rows.emplace_back("Green Pact counter missing from AVG configuration.", theme.badInk);
                 } else {
                     const char* markState = snap.markActive ? "Active" : "Inactive";
                     const char* oathState = (a_card.drawbacksOn && snap.oathBrokenActive) ? "  |  Oath Broken" : "";
                     rows.emplace_back(std::format("Green Pact: {} / 4  |  Mark of the Horn: {}{}", snap.bosmerStacks,
                                                   markState, oathState),
-                                      (a_card.drawbacksOn && snap.oathBrokenActive) ? BAD : TEXT_MUTED);
+                                      (a_card.drawbacksOn && snap.oathBrokenActive) ? theme.badInk : theme.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "RedguardRace") {
                 const char* stanceState = snap.redguardStance ? "Active" : "Inactive";
                 rows.emplace_back(std::format("Shehai: {} / {} steps{}  |  Stance: {}", snap.shehaiCount,
                                               Racials::Shehai().hits.load(), a_card.shehaiActive ? "  |  Active" : "",
                                               stanceState),
-                                  a_card.shehaiActive ? SUPPRESSED : TEXT_MUTED);
+                                  a_card.shehaiActive ? theme.suppressedInk : theme.textMuted);
             } else if (!a_card.versatileActive && a_card.baseRaceId == "DarkElfRace") {
                 if (!snap.cinderEdgeReady) {
-                    rows.emplace_back("Cinder-Edge counter missing from AVG configuration.", BAD);
+                    rows.emplace_back("Cinder-Edge counter missing from AVG configuration.", theme.badInk);
                 } else {
                     const std::string ashState =
                         snap.ashBrandActive ? std::format("Active (T{})", snap.ashBrandTier) : std::string("Inactive");
                     const std::string pyreState =
-                        snap.pyreActive          ? std::format("Active (Tier {} / 3)", snap.pyreTier)
+                        snap.pyreActive
+                            ? (snap.pyreStokedStacks > 0 ? std::format("Active (+{} Cinder-Edge)", snap.pyreStokedStacks)
+                                                         : std::string("Active"))
                         : snap.pyreUsedThisFight ? std::string("Spent this fight")
                                                  : std::string("Ready");
                     rows.emplace_back(std::format("Cinder-Edge: {} / 3  |  Ash-Brand: {}  |  Veloth's Pyre: {}",
                                                   snap.cinderEdgeStacks, ashState, pyreState),
-                                      TEXT_MUTED);
+                                      theme.textMuted);
+                    rows.emplace_back(
+                        "Veloth's Pyre: once per fight when hostile combat damage drops you to or below threshold, "
+                        "consumes 0 to 3 Cinder-Edge stacks to erupt in a 13 to 19 ft volcanic shockwave that shoves "
+                        "and staggers foes, inflicts Onryo Dread and 3 to 6s terror, burns for 10 to 17.5 Fire/s over 5s, "
+                        "grants +40% Fire Resistance for 20s, and ignites matching Ash-Brand on a right-hand blade.",
+                        theme.textNote);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "ImperialRace") {
                 if (!snap.legionReady) {
-                    rows.emplace_back("Legion Discipline counter missing from AVG configuration.", BAD);
+                    rows.emplace_back("Legion Discipline counter missing from AVG configuration.", theme.badInk);
                 } else {
                     const std::string counterState = snap.counterWindowActive ? "Open" : "Closed";
                     const std::string rallyState = snap.riposteRallyActive
@@ -283,21 +311,21 @@ namespace MenuDetail
                                                        : std::string("Ready at 5 / 5");
                     rows.emplace_back(std::format("Legion Discipline: {} / 5  |  Counter Window: {}  |  Riposte: {}",
                                                   snap.legionStacks, counterState, rallyState),
-                                      TEXT_MUTED);
+                                      theme.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "KhajiitRace") {
                 if (!snap.lunarRhythmReady) {
-                    rows.emplace_back("Lunar Rhythm counter missing from AVG configuration.", BAD);
+                    rows.emplace_back("Lunar Rhythm counter missing from AVG configuration.", theme.badInk);
                 } else {
                     const char* pounceState = snap.pounceActive ? "Active" : "Inactive";
                     const char* rollState = snap.rollStrikeWindowActive ? "Open" : "Closed";
                     rows.emplace_back(std::format("Lunar Rhythm: {} / 5  |  Jone's Pounce: {}  |  Roll-Strike: {}",
                                                   snap.lunarRhythmStacks, pounceState, rollState),
-                                      TEXT_MUTED);
+                                      theme.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "BretonRace") {
                 if (!snap.riposteReady) {
-                    rows.emplace_back("Direnni Riposte counter missing from AVG configuration.", BAD);
+                    rows.emplace_back("Direnni Riposte counter missing from AVG configuration.", theme.badInk);
                 } else {
                     const std::string sealState =
                         snap.riposteStacks >= 3 ? std::string("Ready") : std::string("Building");
@@ -305,7 +333,7 @@ namespace MenuDetail
                         snap.riposteStacks > 0 ? std::format(" ({:.1f}s)", snap.riposteRemaining) : std::string();
                     rows.emplace_back(std::format("Direnni Riposte: {} / 3{}  |  Counter-Seal: {}  |  Silenced: {}",
                                                   snap.riposteStacks, timerText, sealState, snap.silencedCount),
-                                      TEXT_MUTED);
+                                      theme.textMuted);
                 }
             }
 
@@ -330,8 +358,9 @@ namespace MenuDetail
             const float localLeft = FUCK::GetCursorPos().x;
             const ImVec2 min = FUCK::GetCursorScreenPos();
             const ImVec2 max{ min.x + availW, min.y + totalH };
-            FUCK::DrawRectFilled(min, max, ROW_BG, 2.0f * a_u);
-            FUCK::DrawRect(min, max, CARD_BORDER, 2.0f * a_u, 1.0f);
+            const float rounding = theme.cardRounding * a_u;
+            FUCK::DrawRectFilled(min, max, theme.rowBg, rounding);
+            FUCK::DrawRect(min, max, theme.rowBorder, rounding, 1.0f);
 
             FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.56f);
             FUCK::PushTextWrapPos(localLeft + padX + wrapW);
@@ -353,10 +382,11 @@ namespace MenuDetail
             const float availW = FUCK::GetContentRegionAvail().x;
             if (availW <= 1.0f) return;
 
+            const auto& theme = Theme::Current();
             const float padX = 12.0f * a_u;
             const float padY = 9.0f * a_u;
             const float gap = 6.0f * a_u;
-            const float rounding = 2.0f * a_u;
+            const float rounding = theme.cardRounding * a_u;
             const float fullWrapW = std::max(40.0f * a_u, availW - padX * 2.0f);
 
             // Stack the status pill above the drawback copy on narrow layouts so long status badges never crush the description
@@ -404,26 +434,26 @@ namespace MenuDetail
             const ImVec2 cardMin = FUCK::GetCursorScreenPos();
             const ImVec2 cardMax{ cardMin.x + availW, cardMin.y + cardH };
 
-            FUCK::DrawRectFilled(cardMin, cardMax, ROW_BG, rounding);
-            FUCK::DrawRect(cardMin, cardMax, CARD_BORDER, rounding, 1.0f);
+            FUCK::DrawRectFilled(cardMin, cardMax, theme.rowBg, rounding);
+            FUCK::DrawRect(cardMin, cardMax, theme.rowBorder, rounding, 1.0f);
 
             float curY = cardMin.y + padY;
             if (pillInline) {
                 FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kMedium), 0.60f);
                 FUCK::PushTextWrapPos(localLeft + padX + descWrapW);
                 FUCK::SetCursorScreenPos(ImVec2(cardMin.x + padX, curY + (topRowH - descSize.y) * 0.5f));
-                FUCK::TextColored(TEXT_PRIMARY, "%s", a_line.text.c_str());
+                FUCK::TextColored(theme.textPrimary, "%s", a_line.text.c_str());
                 FUCK::PopTextWrapPos();
                 FUCK::PopFont();
 
-                DrawPill(ImVec2(cardMax.x - padX - pillSize.x, curY + (topRowH - pillSize.y) * 0.5f),
-                         a_line.status.c_str(), a_line.color, a_u);
+                DrawTonePill(ImVec2(cardMax.x - padX - pillSize.x, curY + (topRowH - pillSize.y) * 0.5f),
+                             a_line.status.c_str(), a_line.tone, a_u);
             } else {
-                DrawPill(ImVec2(cardMin.x + padX, curY), a_line.status.c_str(), a_line.color, a_u);
+                DrawTonePill(ImVec2(cardMin.x + padX, curY), a_line.status.c_str(), a_line.tone, a_u);
                 FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kMedium), 0.60f);
                 FUCK::PushTextWrapPos(localLeft + padX + descWrapW);
                 FUCK::SetCursorScreenPos(ImVec2(cardMin.x + padX, curY + pillSize.y + gap));
-                FUCK::TextColored(TEXT_PRIMARY, "%s", a_line.text.c_str());
+                FUCK::TextColored(theme.textPrimary, "%s", a_line.text.c_str());
                 FUCK::PopTextWrapPos();
                 FUCK::PopFont();
             }
@@ -434,7 +464,7 @@ namespace MenuDetail
                 FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.54f);
                 FUCK::PushTextWrapPos(localLeft + padX + fullWrapW);
                 FUCK::SetCursorScreenPos(ImVec2(cardMin.x + padX, curY));
-                FUCK::TextColored(TEXT_MUTED, "%s", exitLine.c_str());
+                FUCK::TextColored(theme.textMuted, "%s", exitLine.c_str());
                 FUCK::PopTextWrapPos();
                 FUCK::PopFont();
                 curY += exitSize.y;
@@ -446,14 +476,15 @@ namespace MenuDetail
                 const float barW =
                     barInline ? std::max(20.0f * a_u, fullWrapW - progLabelSize.x - 12.0f * a_u) : fullWrapW;
                 const float barY = barInline ? (curY + (barRowH - barTrackH) * 0.5f) : curY;
-                const float barRound = 1.0f * a_u;
+                const float barRound = std::min(1.0f, theme.cardRounding) * a_u;
 
-                FUCK::DrawRectFilled(ImVec2(barX, barY), ImVec2(barX + barW, barY + barTrackH), BAR_TRACK, barRound);
+                FUCK::DrawRectFilled(ImVec2(barX, barY), ImVec2(barX + barW, barY + barTrackH), theme.barTrack,
+                                     barRound);
                 const float frac = std::clamp(a_line.progress, 0.0f, 1.0f);
                 if (frac > 0.0f) {
                     const float fillW = std::max(barTrackH, barW * frac);
                     FUCK::DrawRectFilled(ImVec2(barX, barY), ImVec2(barX + std::min(barW, fillW), barY + barTrackH),
-                                         a_line.color, barRound);
+                                         Theme::ToneInk(theme, a_line.tone), barRound);
                 }
 
                 FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.54f);
@@ -463,7 +494,7 @@ namespace MenuDetail
                 } else {
                     FUCK::SetCursorScreenPos(ImVec2(barX, curY + barTrackH + 4.0f * a_u));
                 }
-                FUCK::TextColored(TEXT_MUTED, "%s", a_line.progressLabel.c_str());
+                FUCK::TextColored(theme.textMuted, "%s", a_line.progressLabel.c_str());
                 FUCK::PopFont();
                 curY += barRowH;
             }
@@ -473,7 +504,7 @@ namespace MenuDetail
                 FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.52f);
                 FUCK::PushTextWrapPos(localLeft + padX + fullWrapW);
                 FUCK::SetCursorScreenPos(ImVec2(cardMin.x + padX, curY));
-                FUCK::TextColored(TEXT_NOTE, "%s", a_line.note.c_str());
+                FUCK::TextColored(theme.textNote, "%s", a_line.note.c_str());
                 FUCK::PopTextWrapPos();
                 FUCK::PopFont();
             }
@@ -502,46 +533,48 @@ namespace MenuDetail
                 : a_card.adamantPatchActive                                   ? "Adamant Patch Active"
                 : a_card.poeActive                                            ? "Paths of Empyrean (Patch Not Loaded)"
                                                                               : "Mastery Exits";
+            const auto& theme = Theme::Current();
             const ImVec4 tagColor =
-                (missingAdamantPatch || missingH2HPatch)                              ? WARN
-                : (a_card.poePatchActive || a_card.adamantPatchActive)                ? SUPPRESSED
-                : a_card.poeActive                                                    ? WARN
-                                                                                      : TEXT_MUTED;
+                (missingAdamantPatch || missingH2HPatch)                              ? theme.warnInk
+                : (a_card.poePatchActive || a_card.adamantPatchActive)                ? theme.suppressedInk
+                : a_card.poeActive                                                    ? theme.warnInk
+                                                                                      : theme.textMuted;
 
             FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kBold), 0.52f);
             const ImVec2 headSize = FUCK::CalcTextSize(heading);
-            const ImVec2 tagSize = FUCK::CalcTextSize(sourceTag);
+            const ImVec2 tagSize = FUCK::CalcTextSize(sourceTag, nullptr, false, availW);
             const ImVec2 headOrigin = FUCK::GetCursorScreenPos();
             const bool tagInline = headSize.x + tagSize.x + 12.0f * a_u <= availW;
             const float headH = tagInline ? std::max(headSize.y, tagSize.y) : (headSize.y + 3.0f * a_u + tagSize.y);
 
             FUCK::SetCursorScreenPos(headOrigin);
-            FUCK::TextColored(TEXT_MUTED, "%s", heading);
+            FUCK::TextColored(theme.textMuted, "%s", heading);
             if (tagInline) {
                 FUCK::SetCursorScreenPos(ImVec2(headOrigin.x + availW - tagSize.x, headOrigin.y));
+                FUCK::TextColored(tagColor, "%s", sourceTag);
             } else {
                 FUCK::SetCursorScreenPos(ImVec2(headOrigin.x, headOrigin.y + headSize.y + 3.0f * a_u));
+                FUCK::TextColoredWrapped(tagColor, "%s", sourceTag);
             }
-            FUCK::TextColored(tagColor, "%s", sourceTag);
             FUCK::PopFont();
 
             FUCK::SetCursorScreenPos(ImVec2(headOrigin.x, headOrigin.y + headH));
             FUCK::Dummy(ImVec2(availW, 6.0f * a_u));
 
             if (!a_card.knownRace) {
-                FUCK::TextDisabled("%s", "Unknown or custom race: no drawback set for it.");
+                FUCK::TextDisabledWrapped("%s", "Unknown or custom race: no drawback set applies.");
                 return;
             }
             if (a_card.versatileActive) {
-                FUCK::TextColored(SUPPRESSED, "%s",
-                                  "Versatile Trait active: racial drawbacks are inactive alongside your racial passive.");
+                FUCK::TextColoredWrapped(theme.suppressedInk, "%s",
+                                         "Versatile Trait active: racial drawbacks are inactive alongside your racial passive.");
                 FUCK::Spacing();
             } else if (!a_card.drawbacksOn) {
-                FUCK::TextColored(GOOD, "%s", "Racial Drawbacks are off.");
+                FUCK::TextColoredWrapped(theme.goodInk, "%s", "Racial Drawbacks are off.");
                 FUCK::Spacing();
             } else if (!a_card.masteryOn) {
-                FUCK::TextColored(WARN, "%s",
-                                  "Drawback Mastery Progression is off, so skills and perks do not reduce these.");
+                FUCK::TextColoredWrapped(theme.warnInk, "%s",
+                                         "Drawback Mastery Progression is off, so skills and perks do not reduce these.");
                 FUCK::Spacing();
             }
 
@@ -560,12 +593,12 @@ namespace MenuDetail
             {
                 const auto shared = LatestCard();
                 if (!shared) {
-                    FUCK::TextDisabled("%s", "Reading your character...");
+                    FUCK::TextDisabledWrapped("%s", "Reading your character...");
                     return;
                 }
                 const Card& card = *shared;
                 if (!card.hasPlayer) {
-                    FUCK::TextColored(BAD, "%s", "No player loaded yet.");
+                    FUCK::TextColoredWrapped(Theme::Current().badInk, "%s", "No player loaded yet.");
                     return;
                 }
 

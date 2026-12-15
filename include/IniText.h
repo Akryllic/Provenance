@@ -4,7 +4,7 @@
 #include <cctype>
 #include <string>
 
-/// Text helpers shared by the two INI readers. This project pulls no INI library.
+// Text helpers shared across Provenance's INI readers since this project pulls no INI library.
 namespace IniText
 {
     [[nodiscard]] inline std::string Trim(std::string a_text)

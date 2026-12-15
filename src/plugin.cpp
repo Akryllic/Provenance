@@ -3,6 +3,7 @@
 #include "Menu.h"
 #include "Racials.h"
 #include "Settings.h"
+#include "Vfx.h"
 #include "logger.h"
 
 namespace
@@ -26,6 +27,9 @@ namespace
 
             Menu::LoadForms();
 
+            Vfx::LoadSettings();
+            Vfx::LoadForms();
+
             Racials::LoadForms();
 
             Racials::LoadShehaiTuning();
@@ -35,6 +39,8 @@ namespace
             break;
 
         case SKSE::MessagingInterface::kPreLoadGame:
+            GreenPact::OnGameLoaded();
+            Vfx::OnPreLoadGame();
             Racials::OnPreLoadGame();
             break;
 
@@ -42,9 +48,13 @@ namespace
         case SKSE::MessagingInterface::kPostLoadGame:
             // SKSE passes the kPostLoadGame success flag as the pointer value itself, nullptr on failure (vinymayan/Trick-Death/src/plugin.cpp:99-102)
             if (!a_message->data) {
+                GreenPact::OnGameLoaded();
+                Vfx::OnPreLoadGame();
                 Racials::OnPreLoadGame();
                 break;
             }
+            GreenPact::OnGameLoaded();
+            Vfx::OnGameLoaded();
             Racials::ResolveExtraValues();
             Racials::OnGameLoaded(false);
             if (Settings::ForceSettingsOnLoad()) {
@@ -54,6 +64,8 @@ namespace
 
         // The setting globals are saved with the game, so a new character has to get the INI's values here
         case SKSE::MessagingInterface::kNewGame:
+            GreenPact::OnGameLoaded();
+            Vfx::OnGameLoaded();
             Racials::ResolveExtraValues();
             Racials::OnGameLoaded(true);
             Menu::ApplyDefaults();

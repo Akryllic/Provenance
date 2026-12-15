@@ -7,6 +7,7 @@
 
 #include "Notify.h"
 #include "TargetOverlay.h"
+#include "Vfx.h"
 
 namespace
 {
@@ -131,6 +132,7 @@ namespace
             Hub::CastOn(g_forms.corrosiveVenom, a_argonian, a_victim);
         }
         TargetOverlay::Track(a_victim, TargetOverlay::Kind::kArgonianVenom, g_forms.corrosiveVenom, 6.0f);
+        Vfx::PlayCorrosiveVenom(a_victim);
         Notify::Show(CORROSIVE_MESSAGE);
         logger::debug("power: Corrosive Venom applied to \"{}\" via {}", Hub::Who(a_victim), a_why);
     }
@@ -194,12 +196,14 @@ namespace
         if (!Hub::HasPerk(a_player, g_forms.perk)) return;
 
         g_crisisUsedThisFight = true;
+        Hub::RecordCrisisSurge();
         Hub::WakeOutOfCombat();
         {
             OwnCastGuard guard;
             Hub::CastOn(g_forms.crisisPurge, a_player, a_player);
         }
         const auto dispelled = DispelPoisonsAndDiseases(a_player);
+        Vfx::PlayHistCrisisPurge(a_player);
         Notify::Show(CRISIS_MESSAGE);
         logger::debug("power: Argonian crisis purge fired below {:.0f}% Health ({} extra effects dispelled)",
                       ARGONIAN_CRISIS_HEALTH * 100.0f, dispelled);
@@ -418,5 +422,13 @@ namespace Racials::Argonian
         g_armedSpell = nullptr;
         Hub::SetStacks(Hub::Player(), g_histSapAV, a_value, ARGONIAN_MAX_STACKS, "Hist-Sap Surge",
                        "set from the Debug page");
+    }
+
+    bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks)
+    {
+        if (g_histSapAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
+        const auto cur = Hub::GetStacks(a_player, g_histSapAV);
+        Hub::SetStacks(a_player, g_histSapAV, cur + a_stacks, ARGONIAN_MAX_STACKS, "Hist-Sap Surge", "external API");
+        return true;
     }
 }

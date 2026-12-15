@@ -12,9 +12,11 @@
 #include <IconsGameIcons.h>
 #include <REX/W32/KERNEL32.h>
 
+#include "EmblemAtlas.h"
 #include "Hud.h"
 #include "RacialsInternal.h"
 #include "Settings.h"
+#include "Theme.h"
 
 namespace
 {
@@ -60,20 +62,25 @@ namespace
     struct KindVisual
     {
         const char* icon{ "" };
+        EmblemAtlas::Icon emblemIcon{ EmblemAtlas::Icon::kCount };
         const char* name{ "" };
         Hud::ColorRGB base{};
         Hud::ColorRGB urgent{};
     };
 
     // Harmonized with each race's HUD palette in Hud.cpp so target marks and the player counter read as one system
-    constexpr std::array<KindVisual, 7> KIND_VISUALS{ {
-        { "", "None", Rgb(232, 232, 232), Rgb(232, 232, 232) },
-        { ICON_GI_STAG_HEAD, "Mark of the Horn", Rgb(212, 112, 72), Rgb(242, 92, 76) },
-        { ICON_GI_FLAME, "Ash-Brand", Rgb(232, 126, 76), Rgb(242, 68, 54) },
-        { ICON_GI_SILENCED, "Silenced", Rgb(126, 178, 232), Rgb(158, 212, 248) },
-        { ICON_GI_CHEMICAL_DROP, "Corrosive Venom", Rgb(92, 214, 162), Rgb(148, 244, 188) },
-        { ICON_GI_CRACKED_SHIELD, "Shattered Guard", Rgb(220, 212, 198), Rgb(216, 74, 74) },
-        { ICON_GI_BLEEDING_WOUND, "Bleeding", Rgb(226, 82, 96), Rgb(248, 114, 118) },
+    constexpr std::array<KindVisual, 8> KIND_VISUALS{ {
+        { "", EmblemAtlas::Icon::kCount, "None", Rgb(232, 232, 232), Rgb(232, 232, 232) },
+        { ICON_GI_STAG_HEAD, EmblemAtlas::Icon::kStagHead, "Mark of the Horn", Rgb(212, 112, 72), Rgb(242, 92, 76) },
+        { ICON_GI_FLAME, EmblemAtlas::Icon::kFlame, "Ash-Brand", Rgb(232, 126, 76), Rgb(242, 68, 54) },
+        { ICON_GI_SILENCED, EmblemAtlas::Icon::kSilenced, "Silenced", Rgb(126, 178, 232), Rgb(158, 212, 248) },
+        { ICON_GI_CHEMICAL_DROP, EmblemAtlas::Icon::kChemicalDrop, "Corrosive Venom", Rgb(92, 214, 162),
+          Rgb(148, 244, 188) },
+        { ICON_GI_CRACKED_SHIELD, EmblemAtlas::Icon::kCrackedShield, "Shattered Guard", Rgb(220, 212, 198),
+          Rgb(216, 74, 74) },
+        { ICON_GI_BLEEDING_WOUND, EmblemAtlas::Icon::kBleedingWound, "Bleeding", Rgb(226, 82, 96),
+          Rgb(248, 114, 118) },
+        { ICON_GI_FLAME, EmblemAtlas::Icon::kFlame, "Onryo Dread", Rgb(206, 78, 86), Rgb(242, 68, 54) },
     } };
 
     [[nodiscard]] const KindVisual& VisualFor(TargetOverlay::Kind a_kind)
@@ -313,6 +320,7 @@ namespace
             const float totalOffX = baseX + g_offsetX.load(std::memory_order_relaxed);
             const float totalOffY = baseY + g_offsetY.load(std::memory_order_relaxed);
 
+            const auto& theme = Theme::Current();
             const float pulse = 0.5f + 0.5f * std::sin(static_cast<float>(FUCK::GetTime()) * 7.5f);
             const std::size_t limit = std::min<std::size_t>(count, MAX_SLOTS);
             const auto& published = g_published[bank];
@@ -330,6 +338,7 @@ namespace
                 const float u = baseU * iconDistScale;
                 const float alpha = slot.alpha;
                 const Hud::ColorRGB accent = slot.urgent ? vis.urgent : vis.base;
+                const bool isPromoted = slot.urgent || slot.tier >= 3;
 
                 const float radius = 12.0f * u;
                 const float cx = slot.nx * screen.x + totalOffX * posScale;
@@ -337,24 +346,45 @@ namespace
                 const ImVec2 center{ cx, cy };
 
                 // Soft outer aura when urgent or at max tier so critical windows catch peripheral vision
-                if (slot.urgent || slot.tier >= 3) {
+                if (theme.hudGlow && isPromoted) {
                     const float glowAlpha = (0.16f + pulse * 0.14f) * alpha;
                     DrawDiamond(center, radius + 3.0f * u, Rgba(accent, glowAlpha), ImVec4(0.0f, 0.0f, 0.0f, 0.0f),
                                 0.0f);
                 }
 
                 // Dark obsidian halo plus muted full-perimeter track so the badge stays legible over snow and bright effects
-                DrawDiamond(center, radius + 1.5f * u, ImVec4(0.015f, 0.02f, 0.028f, 0.60f * alpha),
+                DrawDiamond(center, radius + 1.5f * u,
+                            ImVec4(theme.overlayHalo.x, theme.overlayHalo.y, theme.overlayHalo.z,
+                                   theme.overlayHalo.w * alpha),
                             ImVec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f);
-                DrawDiamond(center, radius, ImVec4(0.047f, 0.055f, 0.071f, 0.88f * alpha),
-                            Rgba(accent, 0.24f * alpha), std::max(1.0f, 1.2f * u));
+                const ImVec4 trackCol = theme.hudGlow
+                                            ? Rgba(accent, 0.24f * alpha)
+                                            : ImVec4(theme.hudBorderIdle.x, theme.hudBorderIdle.y,
+                                                     theme.hudBorderIdle.z, 0.55f * alpha);
+                DrawDiamond(center, radius,
+                            ImVec4(theme.overlayPlate.x, theme.overlayPlate.y, theme.overlayPlate.z,
+                                   theme.overlayPlate.w * alpha),
+                            trackCol, std::max(1.0f, 1.2f * u));
 
                 // Four-edge perimeter timer drains clockwise from top without adding height below the health bar row
-                const float ringAlpha = std::min(1.0f, (0.94f + (slot.urgent ? pulse * 0.06f : 0.0f)) * alpha);
-                DrawDiamondTimerRing(center, radius, slot.timerFrac, Rgba(accent, ringAlpha),
-                                     std::max(1.5f, 2.0f * u));
+                const float ringAlpha =
+                    (!theme.hudGlow && isPromoted)
+                        ? std::min(1.0f, (0.88f + pulse * 0.12f) * alpha)
+                        : std::min(1.0f, (0.94f + (slot.urgent ? pulse * 0.06f : 0.0f)) * alpha);
+                const float ringThickness =
+                    (!theme.hudGlow && isPromoted) ? std::max(2.0f, 2.6f * u) : std::max(1.5f, 2.0f * u);
+                DrawDiamondTimerRing(center, radius, slot.timerFrac, Rgba(accent, ringAlpha), ringThickness);
 
-                if (vis.icon && *vis.icon) {
+                if (!theme.hudGlow && isPromoted && radius > 3.0f * u) {
+                    DrawDiamond(center, radius - 2.0f * u, ImVec4(0.0f, 0.0f, 0.0f, 0.0f),
+                                ImVec4(theme.hudBorderActive.x, theme.hudBorderActive.y, theme.hudBorderActive.z,
+                                       0.85f * alpha),
+                                std::max(1.0f, 1.0f * u));
+                }
+
+                if (!EmblemAtlas::Draw(vis.emblemIcon, center, radius, Rgba(accent, 0.98f * alpha), 0.78f * alpha,
+                                       0.65f * u) &&
+                    vis.icon && *vis.icon) {
                     FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kGameIcons), 0.48f * userScale * iconDistScale);
                     FUCK::PushStyleColor(ImGuiCol_TextShadow, ImVec4(0.0f, 0.0f, 0.0f, 0.88f * alpha));
                     const ImVec2 glyphSize = FUCK::CalcTextSize(vis.icon);

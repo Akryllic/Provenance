@@ -16,6 +16,7 @@ namespace TargetOverlay
         kArgonianVenom = 4,
         kImperialShatter = 5,
         kKhajiitBleed = 6,
+        kOnryoDread = 7,
     };
 
     enum class Placement : std::int32_t
@@ -38,20 +39,20 @@ namespace TargetOverlay
     inline constexpr float MAX_OFFSET_Y = 120.0f;
     inline constexpr float DEFAULT_OFFSET_Y = 0.0f;
 
-    // Load INI settings and register the FLICK overlay window. Call once after FUCK::Connect succeeds.
+    // Loads INI settings and registers the FLICK overlay window once FUCK::Connect succeeds.
     void Register();
 
     // Register or refresh a tracked target debuff from the game thread.
     // Pass a_spell so the perimeter timer follows the live active effect, or nullptr for timer-only or multi-source kinds.
     void Track(RE::Actor* a_target, Kind a_kind, RE::SpellItem* a_spell, float a_duration, std::uint8_t a_tier = 0);
 
-    // Clear one kind on a_target, or every kind when a_kind is kNone. Call from the game thread.
+    // Clears one kind on a_target from the game thread, or every kind when a_kind is kNone.
     void Untrack(RE::Actor* a_target, Kind a_kind = Kind::kNone);
 
     // Project active targets on the game thread; returns immediately on one atomic load when idle.
     void Tick(float a_delta, RE::Actor* a_player);
 
-    // Drop every tracked target and hide the overlay immediately. Call from the game thread on load or main menu.
+    // Drops every tracked target and hides the overlay immediately from the game thread on load or main menu.
     void Clear();
 
     [[nodiscard]] bool Enabled();

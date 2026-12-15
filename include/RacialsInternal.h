@@ -115,7 +115,13 @@ namespace Racials::Internal
     void CastOn(RE::SpellItem* a_spell, RE::Actor* a_caster, RE::TESObjectREFR* a_target);
     void CastOnWithMagnitude(RE::SpellItem* a_spell, RE::Actor* a_caster, RE::TESObjectREFR* a_target,
                              float a_magnitude);
-    void TriggerOnryoDread(RE::Actor* a_source);
+    void CastOnWithOverrides(RE::SpellItem* a_spell, RE::Actor* a_caster, RE::TESObjectREFR* a_target,
+                             float a_magnitude, float a_duration);
+    void TriggerOnryoDread(RE::Actor* a_source, bool a_suppressPlayerWave = false, bool a_deferVfx = false);
+
+    void ReconcileSurvivalCarryWeight();
+    void ReconcilePlayerBaseOffsets(RE::SpellItem* a_playerStatsAb, bool a_syncCachedPlayerBase);
+    void SyncNewGamePlayerBasePools(RE::Actor* a_player);
 
     [[nodiscard]] RE::HighProcessData* VoiceBlock(RE::Actor* a_actor);
     [[nodiscard]] bool HasActiveEffectFrom(RE::Actor* a_actor, RE::MagicItem* a_spell);
@@ -140,6 +146,23 @@ namespace Racials::Internal
     void MarkPlayerEffectsChanged();
     void OnPlayerStateMenuClosed();
     void SetMainMenuOpen(bool a_open);
+    [[nodiscard]] Hud::Reading ReadHud(RE::Actor* a_player);
+
+    void SetMainThreadId(std::uint32_t a_id) noexcept;
+    void StoreCachedMomentumRatio(float a_ratio) noexcept;
+    void ResetDecayPauseFrame() noexcept;
+    void ResetApiState(bool a_resetDecayMultiplier) noexcept;
+    void RecordWindUpCounter() noexcept;
+    void RecordCrisisSurge() noexcept;
+    [[nodiscard]] std::uint64_t LastWindUpCounterMs() noexcept;
+    [[nodiscard]] std::uint64_t LastCrisisSurgeMs() noexcept;
+    void PauseDecay(float a_seconds) noexcept;
+    void SetDecayMultiplier(float a_mult) noexcept;
+    [[nodiscard]] float ConsumeDecayDelta(float a_delta) noexcept;
+    [[nodiscard]] float GetMomentumRatio() noexcept;
+    [[nodiscard]] bool AddMomentum(std::int32_t a_stacks) noexcept;
+    [[nodiscard]] bool OnMainThread() noexcept;
+    [[nodiscard]] bool InActiveGame() noexcept;
 }
 
 namespace Racials::Nord
@@ -161,6 +184,7 @@ namespace Racials::Nord
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
     [[nodiscard]] std::int32_t Stacks(RE::Actor* a_player);
+    [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
 }
 
 namespace Racials::Argonian
@@ -182,6 +206,7 @@ namespace Racials::Argonian
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
+    [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
 }
 
 namespace Racials::Altmer
@@ -201,28 +226,31 @@ namespace Racials::Altmer
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
+    [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
 }
 
 namespace Racials::Dunmer
 {
     void LoadForms();
     bool ResolveExtraValues(bool a_avgPresent);
+    void OnPreLoadGame();
     void OnGameLoaded();
     [[nodiscard]] bool HasRacialPerk(RE::Actor* a_actor);
     void OnTick(RE::Actor* a_player, float a_delta);
-    void OnCombatTick(RE::Actor* a_player);
-    void OnOutOfCombatTick(RE::Actor* a_player, float a_peaceFor);
+    void OnCombatTick(RE::Actor* a_player, float a_delta);
+    void OnOutOfCombatTick(RE::Actor* a_player, float a_delta);
+    [[nodiscard]] bool NeedsOutOfCombatTick();
     [[nodiscard]] bool HasDecayingStacks(RE::Actor* a_player);
     void DecayStep(RE::Actor* a_player);
     void OnLeaveCombat(RE::Actor* a_actor);
     void OnHitDealt(const Internal::HitContext& a_hit);
     void OnHitTaken(const Internal::IncomingHitContext& a_hit);
-    void OnPlayerKill(RE::Actor* a_player);
     void OnSpellCast(const Internal::SpellCastContext& a_cast);
     void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply);
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
+    [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
 }
 
 namespace Racials::Imperial
@@ -238,6 +266,7 @@ namespace Racials::Imperial
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
+    [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
 }
 
 namespace Racials::Khajiit
@@ -256,6 +285,7 @@ namespace Racials::Khajiit
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
+    [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
 }
 
 namespace Racials::Breton
@@ -274,6 +304,7 @@ namespace Racials::Breton
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
+    [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
 }
 
 namespace Racials::Orsimer
@@ -294,6 +325,7 @@ namespace Racials::Orsimer
     [[nodiscard]] bool PrecisionDriving();
     [[nodiscard]] float BloodthirstDamageShare();
     void DebugSetStacks(std::int32_t a_value);
+    [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
 }
 
 namespace Racials::Redguard
@@ -312,6 +344,7 @@ namespace Racials::Redguard
     [[nodiscard]] bool ShehaiActive();
     [[nodiscard]] ShehaiTuning& Shehai();
     void LoadShehaiTuning();
+    [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
 }
 
 namespace Racials::Bosmer
@@ -328,4 +361,5 @@ namespace Racials::Bosmer
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
+    [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
 }

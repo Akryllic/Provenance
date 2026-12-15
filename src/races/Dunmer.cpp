@@ -1,20 +1,21 @@
 #include "PCH.h"
-#include "RacialsInternal.h"
+#include "DunmerInternal.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 
-#include "Menu.h"
 #include "Notify.h"
 #include "TargetOverlay.h"
+#include "Vfx.h"
 
 namespace
 {
     namespace Hub = Racials::Internal;
+    namespace Pyre = Racials::Dunmer::Detail::Pyre;
+    using OwnCastGuard = Racials::Dunmer::Detail::ScopedOwnCast;
 
     constexpr std::int32_t DUNMER_MAX_STACKS = 3;
-    constexpr std::int32_t PYRE_MAX_TIER = 3;
 
     // A wide swing hitting two enemies is still one swing
     constexpr float CINDER_DEDUP_GAP = 0.25f;
@@ -24,8 +25,6 @@ namespace
     constexpr float CARRY_PROJECTILE_TIMEOUT = 3.0f;
 
     constexpr const char* ASH_BRAND_MESSAGE = "Ash-Brand ignited.";
-    constexpr const char* PYRE_IGNITED_MESSAGE = "Veloth's Pyre answers.";
-    constexpr const char* PYRE_RENEWED_MESSAGE = "The Prophet's flame rises.";
 
     struct Forms
     {
@@ -34,7 +33,6 @@ namespace
 
         RE::SpellItem* ashBrandBuffSpell{ nullptr };
         std::array<RE::SpellItem*, DUNMER_MAX_STACKS> ashBrandHitSpells{};
-        std::array<RE::SpellItem*, PYRE_MAX_TIER> pyreSpells{};
         std::array<RE::SpellItem*, DUNMER_MAX_STACKS> carrySpells{};
     };
 
@@ -47,29 +45,17 @@ namespace
     std::chrono::steady_clock::time_point g_lastGain{};
 
     std::int32_t g_ashBrandTier{ 0 };
-    bool g_pyreUsedThisFight{ false };
-    std::int32_t g_pyreTier{ 0 };
 
     RE::MagicItem* g_carryMagic{ nullptr };
     float g_carryElapsed{ 0.0f };
     bool g_carryHitReceived{ false };
     float g_carryHitElapsed{ 0.0f };
 
-    struct OwnCastGuard
-    {
-        bool prev{ false };
-        OwnCastGuard() : prev(g_castingOwnSpell) { g_castingOwnSpell = true; }
-        ~OwnCastGuard() { g_castingOwnSpell = prev; }
-    };
-
     [[nodiscard]] bool IsOwnMagic(const RE::MagicItem* a_magic)
     {
         if (!a_magic) return false;
-        if (a_magic == g_forms.ashBrandBuffSpell) return true;
+        if (a_magic == g_forms.ashBrandBuffSpell || Pyre::IsOwnMagic(a_magic)) return true;
         for (const auto* s : g_forms.ashBrandHitSpells) {
-            if (a_magic == s) return true;
-        }
-        for (const auto* s : g_forms.pyreSpells) {
             if (a_magic == s) return true;
         }
         for (const auto* s : g_forms.carrySpells) {
@@ -147,23 +133,6 @@ namespace
             return false;
         }
         return rightWeap == a_hitWeapon;
-    }
-
-    [[nodiscard]] RE::SpellItem* PyreSpellForTier(std::int32_t a_tier)
-    {
-        if (a_tier < 1 || a_tier > PYRE_MAX_TIER) return nullptr;
-        return g_forms.pyreSpells[static_cast<std::size_t>(a_tier - 1)];
-    }
-
-    [[nodiscard]] std::int32_t ActivePyreTier(RE::Actor* a_player)
-    {
-        if (!a_player) return 0;
-        for (std::int32_t tier = PYRE_MAX_TIER; tier >= 1; --tier) {
-            if (auto* spell = PyreSpellForTier(tier); spell && Hub::HasActiveEffectFrom(a_player, spell)) {
-                return tier;
-            }
-        }
-        return 0;
     }
 
     void ClearCarry(RE::Actor* a_player, const char* a_why)
@@ -251,6 +220,7 @@ namespace
             Hub::MarkHudDirty();
         }
 
+        Vfx::PlayAshBrandIgnition(a_dunmer);
         Notify::Show(ASH_BRAND_MESSAGE);
         logger::debug("power: Ash-Brand tier {} ignited for 5s from {} Cinder-Edge stack(s)", tier, a_stacks);
     }
@@ -280,29 +250,64 @@ namespace
         Hub::CastOn(hitSpell, a_dunmer, a_victim);
         TargetOverlay::Track(a_victim, TargetOverlay::Kind::kDunmerAshBrand, hitSpell, 5.0f,
                              static_cast<std::uint8_t>(std::clamp(g_ashBrandTier, 1, DUNMER_MAX_STACKS)));
+        Vfx::PlayAshBrandSear(a_victim);
         logger::debug("power: Ash-Brand tier {} seared {}", g_ashBrandTier, Hub::Who(a_victim));
     }
+}
 
-    // Fires on its own once per fight when the Dunmer drops below PyreHealth%
-    void TryVelothsPyre(RE::Actor* a_player)
+namespace Racials::Dunmer::Detail
+{
+    bool IsCastingOwnSpell()
     {
-        if (g_pyreUsedThisFight || !g_forms.pyreSpells[0]) return;
-        const float threshold = Menu::PyreHealthThreshold();
-        if (threshold <= 0.0f) return;
-        if (Hub::GetActorValuePercentage(a_player, RE::ActorValue::kHealth) >= threshold) return;
+        return g_castingOwnSpell;
+    }
 
-        // Perk check last, this runs every frame of a fight
-        if (!Hub::HasPerk(a_player, g_forms.perk)) return;
+    void SetCastingOwnSpell(bool a_casting)
+    {
+        g_castingOwnSpell = a_casting;
+    }
 
-        g_pyreUsedThisFight = true;
-        Hub::WakeOutOfCombat();
-        g_pyreTier = 1;
+    bool HasDunmerPerk(RE::Actor* a_actor)
+    {
+        return Hub::HasPerk(a_actor, g_forms.perk);
+    }
+
+    std::int32_t ConsumeCinderEdge(RE::Actor* a_dunmer, const char* a_why)
+    {
+        if (!a_dunmer || g_cinderEdgeAV == RE::ActorValue::kNone) return 0;
+        const auto stacks = std::clamp(Hub::GetStacks(a_dunmer, g_cinderEdgeAV), 0, DUNMER_MAX_STACKS);
+        if (stacks > 0) {
+            Hub::SetStacks(a_dunmer, g_cinderEdgeAV, 0, DUNMER_MAX_STACKS, "Cinder-Edge", a_why);
+        }
+        return stacks;
+    }
+
+    bool HasRightHandBladeEquipped(RE::Actor* a_actor)
+    {
+        if (!a_actor) return false;
+        auto* right = a_actor->GetEquippedObject(false);
+        auto* rightWeap = right ? right->As<RE::TESObjectWEAP>() : nullptr;
+        return rightWeap && (rightWeap->IsOneHandedSword() || rightWeap->IsOneHandedDagger());
+    }
+
+    bool GrantAshBrandFromPyre(RE::Actor* a_dunmer, std::int32_t a_tier)
+    {
+        if (!a_dunmer || a_tier <= 0 || !g_forms.ashBrandBuffSpell) return false;
+        if (!HasRightHandBladeEquipped(a_dunmer)) return false;
+
+        const std::int32_t tier = std::clamp(a_tier, 1, DUNMER_MAX_STACKS);
+        if (Hub::HasActiveEffectFrom(a_dunmer, g_forms.ashBrandBuffSpell)) {
+            Hub::DispelEffectsFrom(a_dunmer, g_forms.ashBrandBuffSpell);
+        }
+        g_ashBrandTier = tier;
         {
             OwnCastGuard guard;
-            Hub::CastOn(g_forms.pyreSpells[0], a_player, a_player);
+            Hub::CastOn(g_forms.ashBrandBuffSpell, a_dunmer, a_dunmer);
         }
-        Notify::Show(PYRE_IGNITED_MESSAGE);
-        logger::debug("power: Veloth's Pyre answered, health below {:.0f}%", threshold * 100.0f);
+        Hub::MarkHudDirty();
+        Vfx::PlayAshBrandIgnition(a_dunmer);
+        logger::debug("power: Veloth's Pyre ignited Ash-Brand tier {} for 5s", tier);
+        return true;
     }
 }
 
@@ -323,16 +328,14 @@ namespace Racials::Dunmer
         g_forms.ashBrandHitSpells[2] =
             Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandHitSpell3", 0xA08, Hub::AB_PLUGIN);
 
-        g_forms.pyreSpells[0] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreSpell1", 0xA0C, Hub::AB_PLUGIN);
-        g_forms.pyreSpells[1] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreSpell2", 0xA0D, Hub::AB_PLUGIN);
-        g_forms.pyreSpells[2] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreSpell3", 0xA0E, Hub::AB_PLUGIN);
-
         g_forms.carrySpells[0] =
             Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_CinderCarrySpell1", 0xA17, Hub::AB_PLUGIN);
         g_forms.carrySpells[1] =
             Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_CinderCarrySpell2", 0xA19, Hub::AB_PLUGIN);
         g_forms.carrySpells[2] =
             Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_CinderCarrySpell3", 0xA1B, Hub::AB_PLUGIN);
+
+        Pyre::LoadForms();
     }
 
     bool ResolveExtraValues(bool a_avgPresent)
@@ -350,14 +353,17 @@ namespace Racials::Dunmer
         return true;
     }
 
+    void OnPreLoadGame()
+    {
+        Pyre::OnPreLoadGame();
+    }
+
     void OnGameLoaded()
     {
         g_castingOwnSpell = false;
         g_checkOrphanedBuffs = true;
         g_lastGain = {};
         g_ashBrandTier = 0;
-        g_pyreUsedThisFight = false;
-        g_pyreTier = 0;
         g_carryMagic = nullptr;
         g_carryElapsed = 0.0f;
         g_carryHitReceived = false;
@@ -366,12 +372,8 @@ namespace Racials::Dunmer
         if (auto* player = Hub::Player()) {
             ClearAshBrand(player, "loaded game");
             ClearCarry(player, "loaded game");
-            g_pyreTier = ActivePyreTier(player);
-            if (g_pyreTier > 0) {
-                g_pyreUsedThisFight = true;
-                Hub::WakeOutOfCombat();
-            }
         }
+        Pyre::OnGameLoaded();
     }
 
     bool HasRacialPerk(RE::Actor* a_actor)
@@ -391,12 +393,7 @@ namespace Racials::Dunmer
             if (!g_carryMagic) {
                 ClearCarry(a_player, "first tick after load");
             }
-            const auto livePyre = ActivePyreTier(a_player);
-            if (livePyre > 0) {
-                g_pyreTier = livePyre;
-                g_pyreUsedThisFight = true;
-                Hub::WakeOutOfCombat();
-            }
+            Pyre::SyncLoadedState(a_player);
         }
 
         if (!g_carryMagic) return;
@@ -416,18 +413,19 @@ namespace Racials::Dunmer
         }
     }
 
-    void OnCombatTick(RE::Actor* a_player)
+    void OnCombatTick(RE::Actor* a_player, float a_delta)
     {
-        TryVelothsPyre(a_player);
+        Pyre::OnCombatTick(a_player, a_delta);
     }
 
-    void OnOutOfCombatTick(RE::Actor*, float a_peaceFor)
+    void OnOutOfCombatTick(RE::Actor* a_player, float a_delta)
     {
-        if (a_peaceFor >= Hub::FIGHT_REARM_DELAY && g_pyreUsedThisFight) {
-            g_pyreUsedThisFight = false;
-            g_pyreTier = 0;
-            logger::debug("power: Veloth's Pyre re-armed after {:.0f}s out of combat", a_peaceFor);
-        }
+        Pyre::OnOutOfCombatTick(a_player, a_delta);
+    }
+
+    bool NeedsOutOfCombatTick()
+    {
+        return Pyre::NeedsOutOfCombatTick();
     }
 
     bool HasDecayingStacks(RE::Actor* a_player)
@@ -465,35 +463,7 @@ namespace Racials::Dunmer
 
     void OnHitTaken(const Internal::IncomingHitContext& a_hit)
     {
-        if (a_hit.isPlayer && a_hit.victim && a_hit.victim->IsInCombat()) {
-            TryVelothsPyre(a_hit.victim);
-        }
-    }
-
-    void OnPlayerKill(RE::Actor* a_player)
-    {
-        if (!a_player || !Hub::HasPerk(a_player, g_forms.perk)) return;
-
-        const std::int32_t currentTier = ActivePyreTier(a_player);
-        if (currentTier <= 0) return;
-
-        Hub::TriggerOnryoDread(a_player);
-
-        auto* current = PyreSpellForTier(currentTier);
-        const std::int32_t nextTier = std::min(currentTier + 1, PYRE_MAX_TIER);
-        auto* next = PyreSpellForTier(nextTier);
-        if (!current || !next) return;
-
-        // The running tier goes first so its cloak cannot burn alongside the new one
-        Hub::DispelEffectsFrom(a_player, current);
-        g_pyreTier = nextTier;
-        {
-            OwnCastGuard guard;
-            Hub::CastOn(next, a_player, a_player);
-        }
-        Hub::MarkHudDirty();
-        Notify::Show(PYRE_RENEWED_MESSAGE);
-        logger::debug("power: Veloth's Pyre fed by a kill, now tier {} of {}", g_pyreTier, PYRE_MAX_TIER);
+        Pyre::OnHitTaken(a_hit);
     }
 
     void OnSpellCast(const Internal::SpellCastContext& a_cast)
@@ -514,7 +484,12 @@ namespace Racials::Dunmer
 
     void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply)
     {
-        if (g_castingOwnSpell || !a_apply.casterIsPlayer || !a_apply.effect) return;
+        if (!a_apply.effect) return;
+        if (!a_apply.casterIsPlayer) {
+            Pyre::OnMagicEffectApply(a_apply);
+            return;
+        }
+        if (g_castingOwnSpell) return;
         if (a_apply.target == a_apply.caster || !g_carryMagic || g_carryHitReceived) return;
         if (!Hub::HasPerk(a_apply.caster, g_forms.perk)) return;
 
@@ -535,10 +510,10 @@ namespace Racials::Dunmer
         a_out.max = DUNMER_MAX_STACKS;
         a_out.notch = 0;
 
-        const std::int32_t pyreTier = ActivePyreTier(a_player);
-        if (pyreTier > 0) {
-            const float pyreRem = Hub::ActiveEffectRemainingFraction(a_player, PyreSpellForTier(pyreTier));
+        if (auto* pyreSpell = Pyre::ActiveSpell(a_player)) {
+            const float pyreRem = Hub::ActiveEffectRemainingFraction(a_player, pyreSpell);
             a_out.crisis = true;
+            a_out.crisisPower = Pyre::StokedStacks();
             a_out.lit = true;
             a_out.ticking = pyreRem >= 0.0f;
             a_out.timerFrac = pyreRem >= 0.0f ? pyreRem : 1.0f;
@@ -559,15 +534,12 @@ namespace Racials::Dunmer
 
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out)
     {
-        const std::int32_t livePyre = ActivePyreTier(a_player);
         const bool ashActive = g_ashBrandTier > 0 && Hub::HasActiveEffectFrom(a_player, g_forms.ashBrandBuffSpell);
         a_out.cinderEdgeReady = Hub::IsAvgInstalled() && g_cinderEdgeAV != RE::ActorValue::kNone;
         a_out.cinderEdgeStacks = Hub::GetStacks(a_player, g_cinderEdgeAV);
         a_out.ashBrandActive = ashActive;
         a_out.ashBrandTier = ashActive ? g_ashBrandTier : 0;
-        a_out.pyreActive = livePyre > 0;
-        a_out.pyreTier = livePyre > 0 ? livePyre : g_pyreTier;
-        a_out.pyreUsedThisFight = g_pyreUsedThisFight;
+        Pyre::FillSnapshot(a_player, a_out);
     }
 
     void DebugSetStacks(std::int32_t a_value)
@@ -577,5 +549,13 @@ namespace Racials::Dunmer
             Hub::SetStacks(player, g_cinderEdgeAV, a_value, DUNMER_MAX_STACKS, "Cinder-Edge",
                            "set from the Debug page");
         }
+    }
+
+    bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks)
+    {
+        if (g_cinderEdgeAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
+        const auto cur = Hub::GetStacks(a_player, g_cinderEdgeAV);
+        Hub::SetStacks(a_player, g_cinderEdgeAV, cur + a_stacks, DUNMER_MAX_STACKS, "Cinder-Edge", "external API");
+        return true;
     }
 }

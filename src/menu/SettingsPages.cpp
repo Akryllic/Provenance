@@ -12,6 +12,7 @@
 #include "Racials.h"
 #include "Settings.h"
 #include "TargetOverlay.h"
+#include "Vfx.h"
 
 namespace MenuDetail
 {
@@ -113,7 +114,7 @@ namespace MenuDetail
             void Draw() override
             {
                 if (!EnsureSwitchSync()) {
-                    FUCK::TextDisabled("%s", "Reading your settings...");
+                    FUCK::TextDisabledWrapped("%s", "Reading your settings...");
                     return;
                 }
 
@@ -121,7 +122,8 @@ namespace MenuDetail
                 FUCK::SeparatorText("Drawback System");
 
                 if (!s.racialNegatives) {
-                    FUCK::TextColored(BAD, "Apo_Prov_Core_RacialNegativesSetting not found.");
+                    FUCK::TextColoredWrapped(Theme::Current().badInk, "%s",
+                                             "Racial Drawbacks setting missing from Provenance.esp.");
                     return;
                 }
 
@@ -168,10 +170,13 @@ namespace MenuDetail
                     "Off: no harvesting restriction and no forbidden food penalty, the rest of Bosmer stays.");
 
                 FUCK::SeparatorText("Dunmer");
-                SliderSettingLocal("Veloth's Pyre", s.pyreHealth, "PyreHealth", 0.0f,
-                                   static_cast<float>(PYRE_HEALTH_MAX), "%.0f%% health",
-                                   "Health a Dunmer must drop to before Veloth's Pyre fires, once per fight.\n"
-                                   "Set to 0 to disable.");
+                SliderSettingLocal(
+                    "Veloth's Pyre", s.pyreHealth, "PyreHealth", 0.0f, static_cast<float>(PYRE_HEALTH_MAX),
+                    "%.0f%% health",
+                    "Health a Dunmer must drop to from hostile combat damage before Veloth's Pyre erupts once per fight.\n"
+                    "Consumes 0 to 3 Cinder-Edge stacks to scale blast radius, shove, 3 to 6s Onryo Dread and terror,\n"
+                    "10 to 17.5 Fire/s over 5s, +40% Fire Resistance for 20s, and matching Ash-Brand on a right-hand blade.\n"
+                    "Re-arms after 10s continuously out of combat. Set to 0 to disable.");
 
                 FUCK::SeparatorText("Nord");
                 SliderSettingLocal("Thu'um Rekindled", s.thuumCooldown, "ThuumCooldown", 0.0f,
@@ -189,18 +194,19 @@ namespace MenuDetail
                                   "Turning one of these on turns the other off so the two never multiply.");
 
                 if (!s.thuumMelee || !s.thuumPower) {
-                    FUCK::TextColored(BAD, "  Apo_Prov_Nord_ThuumMeleeSetting/ThuumPowerSetting not found.");
+                    FUCK::TextColoredWrapped(Theme::Current().badInk, "%s",
+                                             "Thu'um Rekindled attack settings missing from Provenance.esp.");
                 }
 
                 FUCK::SeparatorText("Redguard");
                 auto& shehai = Racials::Shehai();
-                SliderSettingInt("Shehai steps", shehai.hits, "ShehaiHits", 2, 6,
+                SliderSettingInt("Shehai Steps", shehai.hits, "ShehaiHits", 2, 6,
                                  "Blade strikes or combat dodges in Redguard stance that awaken the Shehai.");
 
-                SliderSettingLocal("Shehai window", shehai.window, "ShehaiWindow", 1.0f, 10.0f, "%.1f s",
+                SliderSettingLocal("Shehai Window", shehai.window, "ShehaiWindow", 1.0f, 10.0f, "%.1f s",
                                    "How long you have between steps before the combo count resets.");
 
-                SliderSettingLocal("Shehai blow gap", shehai.gap, "ShehaiGap", 0.0f, 1.0f, "%.2f s",
+                SliderSettingLocal("Shehai Strike Gap", shehai.gap, "ShehaiGap", 0.0f, 1.0f, "%.2f s",
                                    "Shortest gap between two blows that both count, so a single dual-wield swing does not count twice.");
 
                 FUCK::SeparatorText("Orsimer");
@@ -211,10 +217,12 @@ namespace MenuDetail
                     "Set to 0 to disable.");
 
                 if (Racials::PrecisionDriving()) {
-                    FUCK::TextDisabled("  Precision found: returns %.0f%% of a blow's damage at six stacks (capped at 1.25x max-health share).",
-                                       Racials::BloodthirstDamageShare() * 100.0f);
+                    FUCK::TextDisabledWrapped(
+                        "Precision: Active (returns %.0f%% of hit damage at six stacks, capped at 1.25x max-health share).",
+                        Racials::BloodthirstDamageShare() * 100.0f);
                 } else {
-                    FUCK::TextDisabled("  Precision not found: returns a share of max health instead.");
+                    FUCK::TextDisabledWrapped(
+                        "%s", "Precision: Not detected (returns a share of max health instead).");
                 }
 
                 FUCK::SeparatorText("HUD");
@@ -281,7 +289,7 @@ namespace MenuDetail
                 }
                 FUCK::SetTooltip(
                     "Shows a compact world-space crest with a perimeter timer on enemies carrying your racial debuffs\n"
-                    "(Mark of the Horn, Ash-Brand, Counter-Seal Silence, Corrosive Venom, Shattered Guard, and Bleeding).");
+                    "(Mark of the Horn, Ash-Brand, Onryo Dread, Counter-Seal Silence, Corrosive Venom, Shattered Guard, and Bleeding).");
 
                 FUCK::BeginDisabled(!targetIndicators);
 
@@ -333,9 +341,47 @@ namespace MenuDetail
                 FUCK::EndDisabled();
 
                 FUCK::Spacing();
+                FUCK::SeparatorText("Combat Visuals & Audio");
+
+                int vfxMode = static_cast<int>(Vfx::CurrentMode());
+                const char* vfxModes[] = { "Off", "Minimal", "Standard" };
+                if (FUCK::Combo("Combat Visuals", &vfxMode, vfxModes, static_cast<int>(std::size(vfxModes)))) {
+                    Vfx::SetMode(static_cast<Vfx::Mode>(vfxMode));
+                }
+                FUCK::SetTooltip(
+                    "Controls 3D bursts and shader rims for racial payoffs.\n"
+                    "Off: disables all Provenance combat visuals and audio cues.\n"
+                    "Minimal: major payoffs and crises only (Onryo Dread, Artery Rend, Veloth's Pyre, Riposte, Counter-Seal, Convergence, Venom, Bloodthirst, Shehai, Nord and Hist crises).\n"
+                    "Standard: all combat cues including Ticking Bleeding, Mark of the Horn, Pact Shot, Pounces, Thu'um Rekindled, and Ash-Brand.");
+
+                const bool vfxDisabled = vfxMode == static_cast<int>(Vfx::Mode::kOff);
+                FUCK::BeginDisabled(vfxDisabled);
+
+                bool vfxAudio = Vfx::AudioEnabled();
+                if (FUCK::Checkbox("Combat Visuals Audio", &vfxAudio)) {
+                    Vfx::SetAudioEnabled(vfxAudio);
+                }
+                FUCK::SetTooltip("Plays spatialized impact and activation sounds alongside combat visual cues.");
+
+                FUCK::BeginDisabled(!vfxAudio);
+                float vfxVol = Vfx::AudioVolume();
+                if (FUCK::SliderFloat("Combat Visuals Volume", &vfxVol, Vfx::MIN_AUDIO_VOLUME, Vfx::MAX_AUDIO_VOLUME,
+                                      "%.2fx")) {
+                    Vfx::SetAudioVolume(vfxVol, false);
+                }
+                FUCK::SetTooltip("Scales the volume of Provenance combat cue sounds.");
+                if (FUCK::IsItemDeactivatedAfterEdit()) {
+                    Vfx::SetAudioVolume(Vfx::AudioVolume(), true);
+                }
+                FUCK::EndDisabled();
+
+                FUCK::EndDisabled();
+
+                FUCK::Spacing();
                 if (FUCK::Button("Reset to Defaults")) {
                     Hud::ResetDefaults();
                     TargetOverlay::ResetDefaults();
+                    Vfx::ResetDefaults();
 
                     Post(s.racialNegatives, s.negativesView, GLOBAL_RACIAL_NEGATIVES, "RacialDrawbacks", 1.0f);
                     s.drawbackMastery = true;
@@ -374,15 +420,16 @@ namespace MenuDetail
 
             void Draw() override
             {
+                const auto& theme = Theme::Current();
                 const auto sections = Settings::GainSections();
                 if (sections.empty()) {
-                    FUCK::TextColored(BAD, "No attribute sections found in Provenance.ini.");
+                    FUCK::TextColoredWrapped(theme.badInk, "%s", "No attribute sections found in Provenance.ini.");
                     return;
                 }
 
-                FUCK::TextDisabled(
-                    "Points gained when you pick that attribute on levelling up (standard total: 30 pts).");
-                FUCK::TextDisabled("Default covers any race the INI does not name, including custom ones.");
+                FUCK::TextDisabledWrapped(
+                    "%s", "Points gained when you pick that attribute on leveling up (standard total: 30 pts).");
+                FUCK::TextDisabledWrapped("%s", "Default applies to any unlisted or custom race.");
                 FUCK::Spacing();
 
                 if (!FUCK::BeginTable("levelup", 5, FUCK::TableFlags::kSizingStretchSame)) {
@@ -416,7 +463,8 @@ namespace MenuDetail
                     GainSlider(section, "##stamina", RE::ActorValue::kStamina, gains.stamina);
 
                     FUCK::TableNextColumn();
-                    FUCK::TextColored(total == Settings::STANDARD_TOTAL ? GOOD : WARN, "Total: %d pts", total);
+                    FUCK::TextColored(total == Settings::STANDARD_TOTAL ? theme.goodInk : theme.warnInk,
+                                      "Total: %d pts", total);
 
                     FUCK::PopID();
                 }
@@ -427,8 +475,7 @@ namespace MenuDetail
                 if (FUCK::Button("Reset All to Defaults")) {
                     Settings::ResetGainsToDefaults();
                 }
-                FUCK::SameLine();
-                FUCK::TextDisabled("Saved to the INI as you change them, and applied on your next level up.");
+                FUCK::TextDisabledWrapped("%s", "Changes save automatically and apply on your next level up.");
             }
         };
 
@@ -442,30 +489,31 @@ namespace MenuDetail
             {
                 const auto card = LatestCard();
                 if (!card) {
-                    FUCK::TextDisabled("%s", "Reading the game...");
+                    FUCK::TextDisabledWrapped("%s", "Reading game state...");
                     return;
                 }
                 const auto& snap = card->snap;
 
+                const auto& theme = Theme::Current();
                 if (FUCK::CollapsingHeader("Crosshair (Green Pact Inspector)", ImGuiTreeNodeFlags_DefaultOpen)) {
                     FUCK::TextUnformatted(card->crosshair.c_str());
                 }
 
                 if (FUCK::CollapsingHeader("Shouts (Recovery Inspector)", ImGuiTreeNodeFlags_DefaultOpen)) {
                     if (!snap.voiceBlockFound) {
-                        FUCK::TextColored(BAD, "No high process on the player yet.");
+                        FUCK::TextColoredWrapped(theme.badInk, "%s", "No high process on the player yet.");
                     } else {
                         FUCK::Text("Recovery   %.2f s (record %.2f s)", snap.voiceRecovery, snap.shoutWordRecovery);
                         FUCK::Text("Shout      %s (word %d)", snap.shoutName.c_str(), snap.shoutWord);
                         FUCK::Text("State      %d", snap.voiceState);
                         FUCK::Text("Elapsed    %.2f s", snap.voiceElapsed);
-                        FUCK::TextDisabled("Shout and word blank out well before recovery reaches zero.");
+                        FUCK::TextDisabledWrapped("%s", "Shout and word clear before recovery reaches zero.");
                     }
                 }
 
                 if (FUCK::CollapsingHeader("Stack Override Testers", ImGuiTreeNodeFlags_DefaultOpen)) {
                     if (!snap.avgReady) {
-                        FUCK::TextColored(BAD, "Actor Value Generator missing, counters inert.");
+                        FUCK::TextColoredWrapped(theme.badInk, "%s", "Actor Value Generator missing; counters are inert.");
                     } else {
                         FUCK::Text("Oath-Forged      %d of 6", snap.orcStacks);
                         FUCK::Text("Green Pact Oath  %d of 4", snap.bosmerStacks);
@@ -528,7 +576,7 @@ namespace MenuDetail
                     const auto level = spdlog::get_level();
                     const auto levelButton = [&](const char* a_label, spdlog::level::level_enum a_level) {
                         if (level == a_level) {
-                            FUCK::TextColored(GOOD, "[%s]", a_label);
+                            FUCK::TextColored(theme.goodInk, "[%s]", a_label);
                         } else if (FUCK::Button(a_label)) {
                             spdlog::set_level(a_level);
                             spdlog::flush_on(a_level);
@@ -536,17 +584,17 @@ namespace MenuDetail
                         }
                     };
 
-                    FUCK::Text("Level:");
+                    FUCK::Text("%s", "Log Level:");
                     FUCK::SameLine();
-                    levelButton("info", spdlog::level::info);
+                    levelButton("Info", spdlog::level::info);
                     FUCK::SameLine();
-                    levelButton("debug", spdlog::level::debug);
+                    levelButton("Debug", spdlog::level::debug);
                     FUCK::SameLine();
-                    levelButton("trace", spdlog::level::trace);
-                    FUCK::TextDisabled("debug logs every stack change, hit classification and combat exit.");
+                    levelButton("Trace", spdlog::level::trace);
+                    FUCK::TextDisabledWrapped("%s", "Debug logs every stack change, hit classification, and combat exit.");
 
                     FUCK::SeparatorText("Hit Log");
-                    FUCK::SliderInt("Hits to log", &g_hitLogCount, 1, 100);
+                    FUCK::SliderInt("Hits to Log", &g_hitLogCount, 1, 100);
                     if (FUCK::Button(snap.hitLogRemaining > 0 ? "Stop Hit Log" : "Start Hit Log")) {
                         RunOnGame([value = snap.hitLogRemaining > 0 ? 0 : g_hitLogCount]() {
                             Racials::StartHitLog(value);
@@ -554,11 +602,11 @@ namespace MenuDetail
                     }
                     if (snap.hitLogRemaining > 0) {
                         FUCK::SameLine();
-                        FUCK::TextColored(GOOD, "%d to go", snap.hitLogRemaining);
+                        FUCK::TextColored(theme.goodInk, "%d remaining", snap.hitLogRemaining);
                     }
 
                     FUCK::SeparatorText("Dodge Tag Log");
-                    FUCK::SliderInt("Tags to log", &g_animTagLogCount, 1, 100);
+                    FUCK::SliderInt("Tags to Log", &g_animTagLogCount, 1, 100);
                     if (FUCK::Button(snap.animTagLogRemaining > 0 ? "Stop Dodge Tag Log" : "Start Dodge Tag Log")) {
                         RunOnGame([value = snap.animTagLogRemaining > 0 ? 0 : g_animTagLogCount]() {
                             Racials::StartAnimTagLog(value);
@@ -566,7 +614,7 @@ namespace MenuDetail
                     }
                     if (snap.animTagLogRemaining > 0) {
                         FUCK::SameLine();
-                        FUCK::TextColored(GOOD, "%d to go", snap.animTagLogRemaining);
+                        FUCK::TextColored(theme.goodInk, "%d remaining", snap.animTagLogRemaining);
                     }
                 }
             }

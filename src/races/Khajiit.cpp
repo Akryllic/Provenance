@@ -7,6 +7,7 @@
 
 #include "Notify.h"
 #include "TargetOverlay.h"
+#include "Vfx.h"
 
 namespace
 {
@@ -197,6 +198,7 @@ namespace
         }
         AddStacks(a_khajiit, POUNCE_STACK_GAIN, "stealth strike Pounce");
         Hub::MarkHudDirty();
+        Vfx::PlayJonesPounce(a_khajiit);
         Notify::Show(POUNCE_MESSAGE);
         logger::debug("power: Jone's Pounce triggered on stealth strike against {}", Hub::Who(a_victim));
         return true;
@@ -230,6 +232,7 @@ namespace
             }
         }
 
+        Vfx::PlayArteryRend(a_victim);
         Notify::Show(ARTERY_REND_MESSAGE);
         logger::debug("power: Artery Rend ({}) on {}, burst {:.1f} from {:.1f} Stamina", a_trigger,
                       Hub::Who(a_victim), burst, currentStamina);
@@ -449,6 +452,7 @@ namespace Racials::Khajiit
                 Hub::CastOn(g_forms.bleedSpell, a_hit.aggressor, a_hit.victim);
             }
             TargetOverlay::Track(a_hit.victim, TargetOverlay::Kind::kKhajiitBleed, nullptr, 5.0f);
+            Vfx::PlayKhajiitBleed(a_hit.victim);
             logger::debug("power: Khajiit Bleed applied to {}", Hub::Who(a_hit.victim));
         }
 
@@ -551,13 +555,13 @@ namespace Racials::Khajiit
         if (ConsumeIfRecent(g_arteryHits, victimId, now)) {
             g_stealthHits.erase(victimId);
             logger::debug("power: Khajiit Onryo Dread triggered by Artery Rend kill on {}", Hub::Who(a_victim));
-            Hub::TriggerOnryoDread(a_player);
+            Hub::TriggerOnryoDread(a_player, false, true);
             return;
         }
 
         if (ConsumeIfRecent(g_stealthHits, victimId, now)) {
             logger::debug("power: Khajiit Onryo Dread triggered by stealth kill on {}", Hub::Who(a_victim));
-            Hub::TriggerOnryoDread(a_player);
+            Hub::TriggerOnryoDread(a_player, false, true);
             return;
         }
 
@@ -602,5 +606,13 @@ namespace Racials::Khajiit
             g_reachedMaxAt = {};
             Hub::SetStacks(player, g_lunarAV, a_value, KHAJIIT_MAX_STACKS, "Lunar Rhythm", "set from the Debug page");
         }
+    }
+
+    bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks)
+    {
+        if (g_lunarAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
+        const auto cur = Hub::GetStacks(a_player, g_lunarAV);
+        Hub::SetStacks(a_player, g_lunarAV, cur + a_stacks, KHAJIIT_MAX_STACKS, "Lunar Rhythm", "external API");
+        return true;
     }
 }

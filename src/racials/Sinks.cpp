@@ -16,6 +16,8 @@ namespace
     bool g_casterHookInstalled{ false };
     std::int32_t g_dodgeAttachTries{ 0 };
     std::int32_t g_animTagLogRemaining{ 0 };
+    RE::BSFixedString g_tagGraphDeleting{};
+    RE::BSFixedString g_tagDodgeStart{};
 
     using CheckCast_t = bool (*)(RE::ActorMagicCaster*, RE::MagicItem*, bool, float*,
                                  RE::MagicSystem::CannotCastReason*, bool);
@@ -90,15 +92,15 @@ namespace
                 logger::info("anim: \"{}\" | {} left", a_event->tag.c_str(), g_animTagLogRemaining);
             }
 
-            // The graph takes our registration down with it, so arm the tick to attach to the next one
-            if (a_event->tag == "GraphDeleting") {
+            // Comparing interned fixed strings is a single pointer check rather than a string compare
+            if (a_event->tag == g_tagGraphDeleting) {
                 g_dodgeSinkAttached = false;
                 g_dodgeAttachTries = 0;
                 logger::info("Racials: animation graph deleted, dodge sink will reattach.");
                 return RE::BSEventNotifyControl::kContinue;
             }
 
-            if (a_event->tag != "TKDR_DodgeStart") {
+            if (a_event->tag != g_tagDodgeStart) {
                 return RE::BSEventNotifyControl::kContinue;
             }
 
@@ -158,8 +160,10 @@ namespace
                 return RE::BSEventNotifyControl::kContinue;
             }
 
-            // "The stacks did not reset" and "combat never ended" look identical in game, and only this tells them apart
-            logger::debug("combat: {} state -> {}", Hub::Who(actor), static_cast<int>(a_event->newState.get()));
+            // Guard actor name resolution so normal info-level play skips GetName() on every NPC combat transition
+            if (spdlog::should_log(spdlog::level::debug)) {
+                logger::debug("combat: {} state -> {}", Hub::Who(actor), static_cast<int>(a_event->newState.get()));
+            }
 
             // The player's own fall is handled by the update tick; the player barely ever appears in a combat event
             // Reset whoever left combat, not just the player
@@ -167,8 +171,8 @@ namespace
                 return RE::BSEventNotifyControl::kContinue;
             }
 
-            Racials::Nord::OnLeaveCombat(actor);
             if (actor == Hub::Player()) {
+                Racials::Nord::OnLeaveCombat(actor);
                 Racials::Argonian::OnLeaveCombat(actor);
                 Racials::Altmer::OnLeaveCombat(actor);
                 Racials::Dunmer::OnLeaveCombat(actor);
@@ -178,6 +182,9 @@ namespace
                 Racials::Orsimer::OnLeaveCombat(actor);
                 Racials::Bosmer::OnLeaveCombat(actor);
             } else {
+                if (Racials::Nord::HasRacialPerk(actor)) {
+                    Racials::Nord::OnLeaveCombat(actor);
+                }
                 if (Racials::Orsimer::HasRacialPerk(actor)) {
                     Racials::Orsimer::OnLeaveCombat(actor);
                 }
@@ -392,7 +399,6 @@ namespace
             logger::debug("kill: \"{}\" killed by \"{}\"", Hub::Who(dying), Hub::Who(player));
 
             Racials::Nord::OnPlayerKill(player);
-            Racials::Dunmer::OnPlayerKill(player);
 
             return RE::BSEventNotifyControl::kContinue;
         }
@@ -558,6 +564,9 @@ namespace Racials::Sinks
             REL::Relocation<std::uintptr_t> casterVtbl{ RE::ActorMagicCaster::VTABLE[0] };
             g_checkCast = casterVtbl.write_vfunc(0x0A, HookCheckCast);
         }
+
+        g_tagGraphDeleting = "GraphDeleting";
+        g_tagDodgeStart = "TKDR_DodgeStart";
 
         TryAttachDodgeSink();
         logger::info("Racials: event sinks and CheckCast vtable hook registered (combat, hit, equip, death, spell cast, magic apply, active effect, menu).");

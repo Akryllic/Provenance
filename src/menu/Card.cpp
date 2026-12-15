@@ -10,15 +10,14 @@
 #include <iterator>
 #include <memory>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 #include "GreenPact.h"
 #include "Hud.h"
 #include "Racials.h"
+#include "RacialsInternal.h"
 #include "Settings.h"
 
 namespace MenuDetail
@@ -84,15 +83,6 @@ namespace MenuDetail
         constexpr std::array SEGMENTED_MATERIALS{ "DLC2ArmorMaterialBonemoldHeavy", "DLC2ArmorMaterialChitinHeavy",
             "DLC2ArmorMaterialNordicHeavy", "ArmorMaterialOrcish" };
 
-        struct CardForms
-        {
-            std::unordered_map<std::string_view, RE::BGSPerk*> perks;
-            std::vector<RE::BGSKeyword*> segmented;
-            RE::BGSKeyword* magicArmorSpell{ nullptr };
-            RE::BGSKeyword* magicWard{ nullptr };
-            RE::BGSKeyword* versatileTrait{ nullptr };
-        };
-
         CardForms g_cardForms;
 
         // FLICK draws on its own thread, so the pages read the game only through this copy, which a game task builds
@@ -102,6 +92,11 @@ namespace MenuDetail
         std::atomic<bool> g_switchesSynced{ false };
         std::atomic<bool> g_switchesQueued{ false };
         std::atomic<std::uint32_t> g_drawThread{ 0 };
+        std::atomic<std::int32_t> g_cachedDrawbackStage{ 2 };
+        bool g_poePatchLoaded{ false };
+        bool g_adamantPatchLoaded{ false };
+        bool g_handToHandPatchLoaded{ false };
+        bool g_apprenticePatchLoaded{ false };
         bool g_threadsLogged{ false };
 
         constexpr auto CARD_REFRESH = std::chrono::milliseconds(250);
@@ -132,451 +127,129 @@ namespace MenuDetail
             return a_raceEditorID;
         }
 
-        [[nodiscard]] RE::BGSPerk* ExitPerk(const char* a_editorID)
+        void SetLivePill(Card& a_card, std::string a_text, const Hud::RaceVisual* a_visual,
+                         const Hud::ColorRGB* a_rgb, Theme::StatusTone a_fallback)
         {
-            const auto it = g_cardForms.perks.find(a_editorID);
-            return it != g_cardForms.perks.end() ? it->second : nullptr;
-        }
-
-        [[nodiscard]] std::string SkillName(RE::ActorValue a_skill)
-        {
-            if (const auto* info = RE::ActorValueList::GetActorValueInfo(a_skill)) {
-                if (const char* name = info->GetFullName(); name && *name) {
-                    return name;
-                }
-            }
-            const char* name = RE::ActorValueList::GetActorValueName(a_skill);
-            return name ? name : "?";
-        }
-
-        [[nodiscard]] std::string PerkName(const char* a_editorID)
-        {
-            if (auto* perk = ExitPerk(a_editorID)) {
-                if (const char* name = perk->GetName(); name && *name) {
-                    return name;
-                }
-            }
-            return a_editorID;
-        }
-
-        [[nodiscard]] std::string DescribeExit(const Exit& a_exit)
-        {
-            std::string out;
-            for (const auto& gate : a_exit.skills) {
-                AppendPart(out, std::format("{} {:.0f}", SkillName(gate.skill), gate.level));
-            }
-            for (const auto* perk : a_exit.perks) {
-                AppendPart(out, PerkName(perk));
-            }
-            return out;
-        }
-
-        [[nodiscard]] std::string UpperAscii(std::string_view a_text)
-        {
-            std::string out;
-            out.reserve(a_text.size());
-            for (const char ch : a_text) {
-                out.push_back((ch >= 'a' && ch <= 'z') ? static_cast<char>(ch - 'a' + 'A') : ch);
-            }
-            return out;
-        }
-
-        // Trained skill level, without potions or enchantments
-        [[nodiscard]] bool MeetsExit(RE::Actor* a_actor, const Exit& a_exit)
-        {
-            auto* owner = a_actor->AsActorValueOwner();
-            for (const auto& gate : a_exit.skills) {
-                if (owner && owner->GetBaseActorValue(gate.skill) >= gate.level) {
-                    return true;
-                }
-            }
-            for (const auto* editorID : a_exit.perks) {
-                if (auto* perk = ExitPerk(editorID); perk && a_actor->HasPerk(perk)) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        [[nodiscard]] std::string FirstMetPerkName(RE::Actor* a_actor, const Exit& a_exit)
-        {
-            for (const auto* editorID : a_exit.perks) {
-                if (auto* perk = ExitPerk(editorID); perk && a_actor->HasPerk(perk)) {
-                    return PerkName(editorID);
-                }
-            }
-            return {};
-        }
-
-        // Reads the skill threshold straight from a perk's own conditions, so vanilla and PoE perks alike track live progress
-        [[nodiscard]] bool PerkSkillRequirement(const RE::BGSPerk* a_perk, SkillGate& a_out)
-        {
-            if (!a_perk) return false;
-            bool found = false;
-            for (const auto* item = a_perk->perkConditions.head; item; item = item->next) {
-                if (item->data.flags.global || item->data.object.get() != RE::CONDITIONITEMOBJECT::kSelf) continue;
-
-                const auto op = item->data.flags.opCode;
-                if (op != RE::CONDITION_ITEM_DATA::OpCode::kGreaterThanOrEqualTo &&
-                    op != RE::CONDITION_ITEM_DATA::OpCode::kGreaterThan) {
-                    continue;
-                }
-
-                const auto fn = item->data.functionData.function.get();
-                if (fn != RE::FUNCTION_DATA::FunctionID::kGetBaseActorValue &&
-                    fn != RE::FUNCTION_DATA::FunctionID::kGetPermanentActorValue) {
-                    continue;
-                }
-
-                const auto rawAv = static_cast<std::int32_t>(
-                    reinterpret_cast<std::uintptr_t>(item->data.functionData.params[0]) & 0xFFFFFFFFULL);
-                const auto av = static_cast<RE::ActorValue>(rawAv);
-                float req = item->data.comparisonValue.f;
-                if (op == RE::CONDITION_ITEM_DATA::OpCode::kGreaterThan) {
-                    req += 1.0f;
-                }
-                if (av >= RE::ActorValue::kOneHanded && av <= RE::ActorValue::kEnchanting && req > 0.0f) {
-                    if (!found || req > a_out.level) {
-                        a_out.skill = av;
-                        a_out.level = req;
-                        found = true;
-                    }
-                }
-            }
-            return found;
-        }
-
-        void FillExitProgress(RE::Actor* a_actor, const Exit& a_exit, CardLine& a_line,
-                              const char* a_extraPerk = nullptr,
-                              const std::optional<SkillGate>& a_extraSkill = std::nullopt)
-        {
-            auto* owner = a_actor->AsActorValueOwner();
-            bool found = false;
-            float bestFrac = -1.0f;
-            float bestCur = 0.0f;
-            SkillGate bestGate{};
-
-            const auto consider = [&](const SkillGate& a_gate) {
-                if (!owner || a_gate.level <= 0.0f) return;
-                const float cur = std::max(0.0f, owner->GetBaseActorValue(a_gate.skill));
-                const float frac = std::clamp(cur / a_gate.level, 0.0f, 1.0f);
-                if (!found || frac > bestFrac) {
-                    found = true;
-                    bestFrac = frac;
-                    bestCur = cur;
-                    bestGate = a_gate;
-                }
-            };
-
-            for (const auto& gate : a_exit.skills) {
-                consider(gate);
-            }
-            for (const auto* editorID : a_exit.perks) {
-                SkillGate gate{};
-                if (PerkSkillRequirement(ExitPerk(editorID), gate)) {
-                    consider(gate);
-                }
-            }
-            if (a_extraPerk) {
-                SkillGate gate{};
-                if (PerkSkillRequirement(ExitPerk(a_extraPerk), gate)) {
-                    consider(gate);
-                }
-            }
-            if (a_extraSkill) {
-                consider(*a_extraSkill);
-            }
-
-            a_line.showProgress = true;
-            if (found) {
-                a_line.progress = bestFrac;
-                a_line.progressLabel =
-                    std::format("{} {:.0f} / {:.0f}", SkillName(bestGate.skill), bestCur, bestGate.level);
+            a_card.livePillText = std::move(a_text);
+            if (a_visual && a_rgb) {
+                a_card.livePillRgb = *a_rgb;
             } else {
-                a_line.progress = 0.0f;
-                a_line.progressLabel = "Perk Needed";
+                a_card.livePillRgb.reset();
+                a_card.livePillTone = a_fallback;
             }
-        }
-
-        [[nodiscard]] bool WearsSegmentedCuirass(RE::Actor* a_actor)
-        {
-            auto* cuirass = a_actor->GetWornArmor(RE::BGSBipedObjectForm::BipedObjectSlot::kBody);
-            if (!cuirass) {
-                return false;
-            }
-            return std::ranges::any_of(g_cardForms.segmented,
-                [cuirass](RE::BGSKeyword* a_keyword) { return a_keyword && cuirass->HasKeyword(a_keyword); });
-        }
-
-        [[nodiscard]] bool SiphonHolds(RE::Actor* a_actor)
-        {
-            auto* target = a_actor->AsMagicTarget();
-            if (!target) {
-                return false;
-            }
-            return (g_cardForms.magicArmorSpell &&
-                    target->HasMagicEffectWithKeyword(g_cardForms.magicArmorSpell, nullptr)) ||
-                   (g_cardForms.magicWard && target->HasMagicEffectWithKeyword(g_cardForms.magicWard, nullptr));
-        }
-
-        [[nodiscard]] bool HoldsBoundWeapon(RE::Actor* a_actor)
-        {
-            for (const bool leftHand : { false, true }) {
-                auto* object = a_actor->GetEquippedObject(leftHand);
-                auto* weapon = object ? object->As<RE::TESObjectWEAP>() : nullptr;
-                if (weapon && weapon->IsBound()) {
-                    return true;
-                }
-            }
-            return false;
-        }
-
-        // Mirrors the records: the damage band needs 3 stacks, the regen pause needs them in combat too
-        [[nodiscard]] bool MettleLifts(RE::Actor* a_actor, Accommodation a_accommodation)
-        {
-            if (a_accommodation != Accommodation::kMettle && a_accommodation != Accommodation::kMettleCombat) {
-                return false;
-            }
-            if (Racials::MettleStacks() < Racials::METTLE_SHAKE_OFF) {
-                return false;
-            }
-            return a_accommodation == Accommodation::kMettle || a_actor->IsInCombat();
-        }
-
-        [[nodiscard]] const ExitSet& SelectExits(const DrawbackSpec& a_spec, bool a_poePatchActive,
-                                                 bool a_adamantPatchActive, bool a_handToHandPatchActive)
-        {
-            if (a_poePatchActive) {
-                return a_spec.poe;
-            }
-            if (a_handToHandPatchActive && a_spec.handToHand.has_value()) {
-                return *a_spec.handToHand;
-            }
-            if (a_adamantPatchActive) {
-                return a_spec.adamant;
-            }
-            return a_spec.standalone;
-        }
-
-        [[nodiscard]] CardLine BuildLine(RE::Actor* a_player, const DrawbackSpec& a_spec, bool a_drawbacksOn,
-                                         bool a_masteryOn, bool a_poePatchActive, bool a_adamantPatchActive,
-                                         bool a_handToHandPatchActive, bool a_versatileActive)
-        {
-            CardLine line;
-            line.text = a_spec.text;
-
-            if (a_spec.greenPact) {
-                line.note = "Set from the Bosmer Green Pact option on the Gameplay & Balance page.";
-                if (a_versatileActive) {
-                    line.status = "OFF (VERSATILE)";
-                    line.color = SUPPRESSED;
-                    return line;
-                }
-                if (!a_drawbacksOn) {
-                    line.status = "OFF";
-                    line.color = GOOD;
-                    return line;
-                }
-                switch (GreenPact::CurrentMode()) {
-                case GreenPact::Mode::kOff:
-                    line.status = "OFF";
-                    line.color = GOOD;
-                    break;
-                case GreenPact::Mode::kPenaltyOnly:
-                    line.status = "PENALTY ONLY";
-                    line.color = WARN;
-                    break;
-                default:
-                    line.status = "HARVESTING BLOCKED";
-                    line.color = BAD;
-                    break;
-                }
-                return line;
-            }
-
-            const ExitSet& exits =
-                SelectExits(a_spec, a_poePatchActive, a_adamantPatchActive, a_handToHandPatchActive);
-
-            line.halve = DescribeExit(exits.halve);
-            if (exits.materialPerk) {
-                AppendPart(line.halve, PerkName(exits.materialPerk) + " with a segmented or lined heavy cuirass");
-            }
-            if (exits.materialSkill) {
-                AppendPart(line.halve, std::format("{} {:.0f} with a segmented or lined heavy cuirass",
-                                                   SkillName(exits.materialSkill->skill), exits.materialSkill->level));
-            }
-            if (a_spec.accommodation == Accommodation::kSiphon) {
-                AppendPart(line.halve, "an active Alteration armour spell or Ward");
-            }
-            line.overcome = DescribeExit(exits.overcome);
-            if (a_spec.accommodation == Accommodation::kBoundWeapon) {
-                line.note = "No penalty while you hold a bound weapon.";
-            } else if (a_spec.note) {
-                line.note = a_spec.note;
-            }
-
-            // The toggle switches off every exit that needs a skill or a perk, a Siphon or a bound weapon still counts without it
-            const bool materialPerkMet = exits.materialPerk && ExitPerk(exits.materialPerk) &&
-                                         a_player->HasPerk(ExitPerk(exits.materialPerk));
-            auto* owner = a_player->AsActorValueOwner();
-            const bool materialSkillMet =
-                exits.materialSkill && owner && owner->GetBaseActorValue(exits.materialSkill->skill) >= exits.materialSkill->level;
-            const bool materialHalves =
-                a_masteryOn && (materialPerkMet || materialSkillMet) && WearsSegmentedCuirass(a_player);
-            const bool siphonHalves = a_spec.accommodation == Accommodation::kSiphon && SiphonHolds(a_player);
-            const bool hasHalveExit = !exits.halve.skills.empty() || !exits.halve.perks.empty() ||
-                                      exits.materialPerk != nullptr || exits.materialSkill.has_value();
-            const bool hasOvercomeExit = !exits.overcome.skills.empty() || !exits.overcome.perks.empty();
-
-            if (a_versatileActive) {
-                line.status = "OFF (VERSATILE)";
-                line.color = SUPPRESSED;
-                line.showProgress = true;
-                line.progress = 1.0f;
-                line.progressLabel = "Versatile";
-            } else if (!a_drawbacksOn) {
-                line.status = "OFF";
-                line.color = GOOD;
-                line.showProgress = true;
-                line.progress = 1.0f;
-                line.progressLabel = "Off";
-            } else if (a_masteryOn && MeetsExit(a_player, exits.overcome)) {
-                const auto metPerk = FirstMetPerkName(a_player, exits.overcome);
-                line.status = metPerk.empty() ? "OVERCOME" : std::format("OVERCOME ({})", UpperAscii(metPerk));
-                line.color = GOOD;
-                line.showProgress = true;
-                line.progress = 1.0f;
-                line.progressLabel = metPerk.empty() ? "Skill Met" : "Perk Held";
-            } else if (a_spec.accommodation == Accommodation::kBoundWeapon && HoldsBoundWeapon(a_player)) {
-                line.status = "SUPPRESSED (BOUND WEAPON)";
-                line.color = SUPPRESSED;
-                if (a_masteryOn && hasOvercomeExit) {
-                    FillExitProgress(a_player, exits.overcome, line);
-                }
-            } else if (MettleLifts(a_player, a_spec.accommodation)) {
-                line.status = "SUPPRESSED (3 METTLE)";
-                line.color = SUPPRESSED;
-                if (a_masteryOn && hasOvercomeExit) {
-                    FillExitProgress(a_player, exits.overcome, line);
-                }
-            } else if ((a_masteryOn && MeetsExit(a_player, exits.halve)) || materialHalves || siphonHalves) {
-                line.status = siphonHalves ? "HALVED (SIPHON)" : "HALVED";
-                line.color = WARN;
-                if (a_masteryOn && hasOvercomeExit) {
-                    FillExitProgress(a_player, exits.overcome, line);
-                }
-            } else {
-                line.status = "UNCONDITIONED";
-                line.color = BAD;
-                if (a_masteryOn && hasHalveExit) {
-                    FillExitProgress(a_player, exits.halve, line, exits.materialPerk, exits.materialSkill);
-                } else if (a_masteryOn && hasOvercomeExit) {
-                    FillExitProgress(a_player, exits.overcome, line);
-                }
-            }
-            return line;
         }
 
         void FillLivePill(std::string_view a_baseRace, Card& a_card, const Hud::RaceVisual* a_visual)
         {
             if (a_card.versatileActive) {
-                a_card.livePillText = "VERSATILE (+50 H/M/S)";
-                a_card.livePillColor = SUPPRESSED;
+                SetLivePill(a_card, "VERSATILE (+50 H/M/S)", nullptr, nullptr, Theme::StatusTone::kSuppressed);
                 return;
             }
             const auto& snap = a_card.snap;
             if (a_baseRace == "NordRace") {
                 if (snap.crisisActive) {
-                    a_card.livePillText = "CRISIS SURGE";
-                    a_card.livePillColor = a_visual ? VisualColor(a_visual->crisis) : BAD;
+                    SetLivePill(a_card, "CRISIS SURGE", a_visual, a_visual ? &a_visual->crisis : nullptr,
+                                Theme::StatusTone::kBad);
                 } else if (snap.mettleReady) {
-                    a_card.livePillText = std::format("METTLE {} / 5", snap.mettleStacks);
                     const bool peak = snap.mettleStacks >= 5;
-                    a_card.livePillColor = a_visual ? VisualColor(peak ? a_visual->peak : a_visual->base) : WARN;
+                    SetLivePill(a_card, std::format("METTLE {} / 5", snap.mettleStacks), a_visual,
+                                a_visual ? (peak ? &a_visual->peak : &a_visual->base) : nullptr,
+                                Theme::StatusTone::kWarn);
                 }
             } else if (a_baseRace == "ArgonianRace") {
                 if (snap.histSapCrisisActive) {
-                    a_card.livePillText = "HIST AWAKENED";
-                    a_card.livePillColor = a_visual ? VisualColor(a_visual->crisis) : SUPPRESSED;
+                    SetLivePill(a_card, "HIST AWAKENED", a_visual, a_visual ? &a_visual->crisis : nullptr,
+                                Theme::StatusTone::kSuppressed);
                 } else if (snap.histSapReady) {
-                    a_card.livePillText = std::format("HIST-SAP {} / 4", snap.histSapStacks);
                     const bool peak = snap.histSapStacks >= 4;
-                    a_card.livePillColor = a_visual ? VisualColor(peak ? a_visual->peak : a_visual->base) : GOOD;
+                    SetLivePill(a_card, std::format("HIST-SAP {} / 4", snap.histSapStacks), a_visual,
+                                a_visual ? (peak ? &a_visual->peak : &a_visual->base) : nullptr,
+                                Theme::StatusTone::kGood);
                 }
             } else if (a_baseRace == "HighElfRace") {
                 if (snap.convergenceActive) {
-                    a_card.livePillText = "RESONANCE PEAK";
-                    a_card.livePillColor = a_visual ? VisualColor(a_visual->crisis) : SUPPRESSED;
+                    SetLivePill(a_card, "RESONANCE PEAK", a_visual, a_visual ? &a_visual->crisis : nullptr,
+                                Theme::StatusTone::kSuppressed);
                 } else if (snap.resonanceReady) {
-                    a_card.livePillText = std::format("RESONANCE {} / 5", snap.resonanceStacks);
                     const bool peak = snap.resonanceStacks >= 5;
-                    a_card.livePillColor = a_visual ? VisualColor(peak ? a_visual->peak : a_visual->base) : SUPPRESSED;
+                    SetLivePill(a_card, std::format("RESONANCE {} / 5", snap.resonanceStacks), a_visual,
+                                a_visual ? (peak ? &a_visual->peak : &a_visual->base) : nullptr,
+                                Theme::StatusTone::kSuppressed);
                 }
             } else if (a_baseRace == "OrcRace") {
                 if (snap.pariahActive) {
-                    a_card.livePillText = "UNBROKEN PARIAH";
-                    a_card.livePillColor = a_visual ? VisualColor(a_visual->crisis) : SUPPRESSED;
+                    SetLivePill(a_card, "UNBROKEN PARIAH", a_visual, a_visual ? &a_visual->crisis : nullptr,
+                                Theme::StatusTone::kSuppressed);
                 } else if (snap.oathForgedReady) {
-                    a_card.livePillText = std::format("OATH-FORGED {} / 6", snap.orcStacks);
                     const bool peak = snap.orcStacks >= 6;
-                    a_card.livePillColor = a_visual ? VisualColor(peak ? a_visual->peak : a_visual->base) : WARN;
+                    SetLivePill(a_card, std::format("OATH-FORGED {} / 6", snap.orcStacks), a_visual,
+                                a_visual ? (peak ? &a_visual->peak : &a_visual->base) : nullptr,
+                                Theme::StatusTone::kWarn);
                 }
             } else if (a_baseRace == "WoodElfRace") {
                 if (a_card.drawbacksOn && snap.oathBrokenActive) {
-                    a_card.livePillText = "GREEN PACT BROKEN";
-                    a_card.livePillColor = BAD;
+                    SetLivePill(a_card, "GREEN PACT BROKEN", nullptr, nullptr, Theme::StatusTone::kBad);
                 } else if (snap.markActive) {
-                    a_card.livePillText = std::format("MARK OF THE HORN  |  {} / 4", snap.bosmerStacks);
-                    a_card.livePillColor = a_visual ? VisualColor(a_visual->crisis) : WARN;
+                    SetLivePill(a_card, std::format("MARK OF THE HORN  |  {} / 4", snap.bosmerStacks), a_visual,
+                                a_visual ? &a_visual->crisis : nullptr, Theme::StatusTone::kWarn);
                 } else if (snap.greenPactReady) {
-                    a_card.livePillText = std::format("GREEN PACT {} / 4", snap.bosmerStacks);
                     const bool peak = snap.bosmerStacks >= 4;
-                    a_card.livePillColor = a_visual ? VisualColor(peak ? a_visual->peak : a_visual->base) : WARN;
+                    SetLivePill(a_card, std::format("GREEN PACT {} / 4", snap.bosmerStacks), a_visual,
+                                a_visual ? (peak ? &a_visual->peak : &a_visual->base) : nullptr,
+                                Theme::StatusTone::kWarn);
                 }
             } else if (a_baseRace == "RedguardRace") {
                 if (a_card.shehaiActive) {
-                    a_card.livePillText = "SHEHAI ACTIVE";
-                    a_card.livePillColor = a_visual ? VisualColor(a_visual->crisis) : SUPPRESSED;
+                    SetLivePill(a_card, "SHEHAI ACTIVE", a_visual, a_visual ? &a_visual->crisis : nullptr,
+                                Theme::StatusTone::kSuppressed);
                 } else {
-                    a_card.livePillText = std::format("SHEHAI {} / {}", snap.shehaiCount, Racials::Shehai().hits.load());
-                    a_card.livePillColor = a_visual ? VisualColor(a_visual->base) : WARN;
+                    SetLivePill(a_card, std::format("SHEHAI {} / {}", snap.shehaiCount, Racials::Shehai().hits.load()),
+                                a_visual, a_visual ? &a_visual->base : nullptr, Theme::StatusTone::kWarn);
                 }
             } else if (a_baseRace == "DarkElfRace") {
                 if (snap.pyreActive) {
-                    a_card.livePillText = std::format("VELOTH'S PYRE T{}", snap.pyreTier);
-                    a_card.livePillColor = a_visual ? VisualColor(a_visual->crisis) : BAD;
+                    const std::string pyreLabel = snap.pyreStokedStacks > 0
+                                                      ? std::format("VELOTH'S PYRE +{}", snap.pyreStokedStacks)
+                                                      : std::string("VELOTH'S PYRE");
+                    SetLivePill(a_card, pyreLabel, a_visual, a_visual ? &a_visual->crisis : nullptr,
+                                Theme::StatusTone::kBad);
                 } else if (snap.ashBrandActive) {
-                    a_card.livePillText = std::format("ASH-BRAND T{}", snap.ashBrandTier);
-                    a_card.livePillColor = a_visual ? VisualColor(a_visual->peak) : WARN;
+                    SetLivePill(a_card, std::format("ASH-BRAND T{}", snap.ashBrandTier), a_visual,
+                                a_visual ? &a_visual->peak : nullptr, Theme::StatusTone::kWarn);
                 } else if (snap.cinderEdgeReady) {
-                    a_card.livePillText = std::format("CINDER-EDGE {} / 3", snap.cinderEdgeStacks);
                     const bool peak = snap.cinderEdgeStacks >= 3;
-                    a_card.livePillColor = a_visual ? VisualColor(peak ? a_visual->peak : a_visual->base) : WARN;
+                    SetLivePill(a_card, std::format("CINDER-EDGE {} / 3", snap.cinderEdgeStacks), a_visual,
+                                a_visual ? (peak ? &a_visual->peak : &a_visual->base) : nullptr,
+                                Theme::StatusTone::kWarn);
                 }
             } else if (a_baseRace == "ImperialRace") {
                 if (snap.riposteRallyActive && snap.legionStacks == 0) {
-                    a_card.livePillText = "IMPERIAL FORMATION";
-                    a_card.livePillColor = a_visual ? VisualColor(a_visual->crisis) : SUPPRESSED;
+                    SetLivePill(a_card, "IMPERIAL FORMATION", a_visual, a_visual ? &a_visual->crisis : nullptr,
+                                Theme::StatusTone::kSuppressed);
                 } else if (snap.legionReady) {
-                    a_card.livePillText = std::format("LEGION DISCIPLINE {} / 5", snap.legionStacks);
                     const bool peak = snap.legionStacks >= 5;
-                    a_card.livePillColor = a_visual ? VisualColor(peak ? a_visual->peak : a_visual->base) : WARN;
+                    SetLivePill(a_card, std::format("LEGION DISCIPLINE {} / 5", snap.legionStacks), a_visual,
+                                a_visual ? (peak ? &a_visual->peak : &a_visual->base) : nullptr,
+                                Theme::StatusTone::kWarn);
                 }
             } else if (a_baseRace == "KhajiitRace") {
                 if (snap.pounceActive) {
-                    a_card.livePillText = std::format("JONE'S POUNCE  |  {} / 5", snap.lunarRhythmStacks);
-                    a_card.livePillColor = a_visual ? VisualColor(a_visual->crisis) : WARN;
+                    SetLivePill(a_card, std::format("JONE'S POUNCE  |  {} / 5", snap.lunarRhythmStacks), a_visual,
+                                a_visual ? &a_visual->crisis : nullptr, Theme::StatusTone::kWarn);
                 } else if (snap.lunarRhythmReady) {
-                    a_card.livePillText = std::format("LUNAR RHYTHM {} / 5", snap.lunarRhythmStacks);
                     const bool peak = snap.lunarRhythmStacks >= 5;
-                    a_card.livePillColor = a_visual ? VisualColor(peak ? a_visual->peak : a_visual->base) : WARN;
+                    SetLivePill(a_card, std::format("LUNAR RHYTHM {} / 5", snap.lunarRhythmStacks), a_visual,
+                                a_visual ? (peak ? &a_visual->peak : &a_visual->base) : nullptr,
+                                Theme::StatusTone::kWarn);
                 }
             } else if (a_baseRace == "BretonRace") {
                 if (snap.riposteReady) {
                     const bool peak = snap.riposteStacks >= 3;
-                    a_card.livePillText = peak ? std::string("COUNTER-SEAL READY")
-                                               : std::format("DIRENNI RIPOSTE {} / 3", snap.riposteStacks);
-                    a_card.livePillColor = a_visual ? VisualColor(peak ? a_visual->peak : a_visual->base) : SUPPRESSED;
+                    SetLivePill(a_card,
+                                peak ? std::string("COUNTER-SEAL READY")
+                                     : std::format("DIRENNI RIPOSTE {} / 3", snap.riposteStacks),
+                                a_visual, a_visual ? (peak ? &a_visual->peak : &a_visual->base) : nullptr,
+                                Theme::StatusTone::kSuppressed);
                 }
             }
         }
@@ -673,9 +346,10 @@ namespace MenuDetail
             if (spec != specs.end()) {
                 card.knownRace = true;
                 for (const auto& drawback : spec->drawbacks) {
-                    card.lines.push_back(BuildLine(player, drawback, card.drawbacksOn, card.masteryOn,
-                                                   card.poePatchActive, card.adamantPatchActive,
-                                                   card.handToHandPatchActive, card.versatileActive));
+                    card.lines.push_back(BuildDrawbackLine(player, drawback, g_cardForms, card.drawbacksOn,
+                                                           card.masteryOn, card.poePatchActive,
+                                                           card.adamantPatchActive, card.handToHandPatchActive,
+                                                           card.versatileActive));
                 }
             }
             return card;
@@ -725,9 +399,13 @@ namespace MenuDetail
         std::vector<std::string_view> missing;
 
         auto* data = RE::TESDataHandler::GetSingleton();
-        const bool poePatchLoaded = IsPluginLoaded(data, POE_PATCH_PLUGIN);
+        const bool poePatchLoaded = IsPluginLoaded(data, POE_PLUGIN) && IsPluginLoaded(data, POE_PATCH_PLUGIN);
         const bool adamantPatchLoaded = !poePatchLoaded && IsPluginLoaded(data, ADAMANT_PATCH_PLUGIN);
         const bool handToHandPatchLoaded = !poePatchLoaded && IsPluginLoaded(data, HANDTOHAND_PATCH_PLUGIN);
+        g_poePatchLoaded = IsPluginLoaded(data, POE_PATCH_PLUGIN);
+        g_adamantPatchLoaded = adamantPatchLoaded;
+        g_handToHandPatchLoaded = handToHandPatchLoaded;
+        g_apprenticePatchLoaded = IsPluginLoaded(data, APPRENTICE_PATCH_PLUGIN);
 
         const auto resolve = [&missing](const char* a_editorID) {
             if (!a_editorID || g_cardForms.perks.contains(a_editorID)) {
@@ -814,5 +492,65 @@ namespace MenuDetail
             }
         }
         return g_switchesSynced.load(std::memory_order_acquire);
+    }
+
+    std::int32_t GetRawDrawbackStage() noexcept
+    {
+        if (!Racials::Internal::OnMainThread()) {
+            return g_cachedDrawbackStage.load(std::memory_order_acquire);
+        }
+
+        if (!Racials::Internal::InActiveGame() || !Menu::RacialNegativesEnabled()) {
+            g_cachedDrawbackStage.store(2, std::memory_order_release);
+            return 2;
+        }
+
+        auto* player = RE::PlayerCharacter::GetSingleton();
+        auto* race = player ? player->GetRace() : nullptr;
+        if (!race) {
+            g_cachedDrawbackStage.store(2, std::memory_order_release);
+            return 2;
+        }
+
+        bool versatileActive = false;
+        if (g_cardForms.versatileTrait && g_apprenticePatchLoaded) {
+            if (auto* magicTarget = player->AsMagicTarget();
+                magicTarget && magicTarget->HasMagicEffectWithKeyword(g_cardForms.versatileTrait, nullptr)) {
+                bool anyRacialPerk = false;
+                for (auto* perk : g_racialPerks) {
+                    if (perk && player->HasPerk(perk)) {
+                        anyRacialPerk = true;
+                        break;
+                    }
+                }
+                versatileActive = !anyRacialPerk;
+            }
+        }
+        if (versatileActive) {
+            g_cachedDrawbackStage.store(2, std::memory_order_release);
+            return 2;
+        }
+
+        const char* edid = race->GetFormEditorID();
+        const std::string_view baseRace = StripVampireSuffix(edid ? edid : "");
+        const auto& specs = RaceSpecs();
+        const auto spec = std::ranges::find(specs, baseRace, &RaceSpec::raceEditorID);
+        if (spec == specs.end()) {
+            g_cachedDrawbackStage.store(2, std::memory_order_release);
+            return 2;
+        }
+
+        const bool masteryOn = Menu::DrawbackMasteryEnabled();
+        std::int32_t stage = 2;
+        for (const auto& drawback : spec->drawbacks) {
+            if (drawback.greenPact) {
+                continue;
+            }
+            const auto tier = ComputeRawDrawbackTier(player, drawback, g_cardForms, true, masteryOn, g_poePatchLoaded,
+                                                     g_adamantPatchLoaded, g_handToHandPatchLoaded, false);
+            stage = std::min(stage, tier);
+        }
+        g_cachedDrawbackStage.store(stage, std::memory_order_release);
+        return stage;
     }
 }

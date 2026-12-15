@@ -6,12 +6,14 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <vector>
 
 #include <FUCK_API.h>
 
 #include "Hud.h"
 #include "Racials.h"
+#include "Theme.h"
 
 namespace MenuDetail
 {
@@ -49,18 +51,6 @@ namespace MenuDetail
     inline constexpr float THUUM_MELEE_SHIPPED = 0.0f;
     inline constexpr float THUUM_POWER_SHIPPED = 1.0f;
 
-    inline constexpr ImVec4 GOOD{ 0.243f, 0.549f, 0.435f, 1.0f };
-    inline constexpr ImVec4 SUPPRESSED{ 0.239f, 0.494f, 0.651f, 1.0f };
-    inline constexpr ImVec4 WARN{ 0.800f, 0.420f, 0.286f, 1.0f };
-    inline constexpr ImVec4 BAD{ 0.769f, 0.212f, 0.306f, 1.0f };
-    inline constexpr ImVec4 CARD_BG{ 0.106f, 0.098f, 0.129f, 0.86f };
-    inline constexpr ImVec4 ROW_BG{ 0.075f, 0.071f, 0.090f, 0.90f };
-    inline constexpr ImVec4 CARD_BORDER{ 0.208f, 0.188f, 0.259f, 0.85f };
-    inline constexpr ImVec4 BAR_TRACK{ 0.208f, 0.188f, 0.259f, 0.55f };
-    inline constexpr ImVec4 TEXT_PRIMARY{ 0.918f, 0.894f, 0.863f, 1.0f };
-    inline constexpr ImVec4 TEXT_MUTED{ 0.647f, 0.627f, 0.682f, 1.0f };
-    inline constexpr ImVec4 TEXT_NOTE{ 0.431f, 0.412f, 0.471f, 1.0f };
-
     // A switch kept in a global.
     // The game owns the global, so a page shows what the last card task read.
     // While a change is still queued the card task leaves the shown value alone, so the box never flicks back.
@@ -78,7 +68,7 @@ namespace MenuDetail
         std::string overcome;
         std::string note;
         std::string status;
-        ImVec4 color{ BAD };
+        Theme::StatusTone tone{ Theme::StatusTone::kBad };
         bool showProgress{ false };
         float progress{ 0.0f };
         std::string progressLabel;
@@ -103,7 +93,8 @@ namespace MenuDetail
         bool versatileUnpatched{ false };
         std::string statsSummary;
         std::string livePillText;
-        ImVec4 livePillColor{ WARN };
+        std::optional<Hud::ColorRGB> livePillRgb;
+        Theme::StatusTone livePillTone{ Theme::StatusTone::kWarn };
         std::vector<std::string> activePerks;
         std::vector<std::string> missingPerks;
         Racials::Snapshot snap;
@@ -195,11 +186,31 @@ namespace MenuDetail
         std::vector<DrawbackSpec> drawbacks;
     };
 
+    struct CardForms
+    {
+        std::unordered_map<std::string_view, RE::BGSPerk*> perks;
+        std::vector<RE::BGSKeyword*> segmented;
+        RE::BGSKeyword* magicArmorSpell{ nullptr };
+        RE::BGSKeyword* magicWard{ nullptr };
+        RE::BGSKeyword* versatileTrait{ nullptr };
+    };
+
     [[nodiscard]] const std::vector<RaceSpec>& RaceSpecs();
+    [[nodiscard]] const ExitSet& SelectExits(const DrawbackSpec& a_spec, bool a_poePatchActive,
+                                             bool a_adamantPatchActive, bool a_handToHandPatchActive);
+    [[nodiscard]] CardLine BuildDrawbackLine(RE::Actor* a_player, const DrawbackSpec& a_spec,
+                                             const CardForms& a_forms, bool a_drawbacksOn, bool a_masteryOn,
+                                             bool a_poePatchActive, bool a_adamantPatchActive,
+                                             bool a_handToHandPatchActive, bool a_versatileActive);
+    [[nodiscard]] std::int32_t ComputeRawDrawbackTier(RE::Actor* a_player, const DrawbackSpec& a_spec,
+                                                      const CardForms& a_forms, bool a_drawbacksOn, bool a_masteryOn,
+                                                      bool a_poePatchActive, bool a_adamantPatchActive,
+                                                      bool a_handToHandPatchActive, bool a_versatileActive);
 
     void LoadCardForms();
     [[nodiscard]] std::shared_ptr<const Card> LatestCard();
     [[nodiscard]] bool EnsureSwitchSync();
+    [[nodiscard]] std::int32_t GetRawDrawbackStage() noexcept;
 
     void RegisterBloodlinePage();
     void RegisterSettingsPages();

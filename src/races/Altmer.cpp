@@ -4,6 +4,7 @@
 #include <chrono>
 
 #include "Notify.h"
+#include "Vfx.h"
 
 namespace
 {
@@ -202,6 +203,7 @@ namespace
             ClearConvergence(a_altmer, "applied synchronously");
         }
 
+        Vfx::PlayAetherialConvergence(a_altmer);
         Notify::Show(CONVERGENCE_MESSAGE);
         logger::debug("power: Aetherial Convergence triggered via {} (carryOver={}, armNext={})", a_why, a_needCarryOver,
                       a_armNextCast);
@@ -486,5 +488,14 @@ namespace Racials::Altmer
             Hub::SetStacks(player, g_resonanceAV, a_value, ALTMER_MAX_STACKS, "Aetherial Resonance",
                            "set from the Debug page");
         }
+    }
+
+    bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks)
+    {
+        if (g_resonanceAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
+        const auto cur = Hub::GetStacks(a_player, g_resonanceAV);
+        Hub::SetStacks(a_player, g_resonanceAV, cur + a_stacks, ALTMER_MAX_STACKS, "Aetherial Resonance",
+                       "external API");
+        return true;
     }
 }

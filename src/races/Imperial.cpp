@@ -7,6 +7,7 @@
 
 #include "Notify.h"
 #include "TargetOverlay.h"
+#include "Vfx.h"
 
 namespace
 {
@@ -137,9 +138,12 @@ namespace
             if (a_victim && g_forms.riposteShatterSpell) {
                 Hub::CastOn(g_forms.riposteShatterSpell, a_imperial, a_victim);
                 TargetOverlay::Track(a_victim, TargetOverlay::Kind::kImperialShatter, g_forms.riposteShatterSpell, 6.0f);
+                Vfx::PlayImperialShatter(a_victim);
             }
+            Vfx::PlayImperialRallyWave(a_imperial);
             for (const auto& ally : allies) {
                 Hub::CastOn(g_forms.riposteRallySpell, a_imperial, ally.get());
+                Vfx::PlayImperialRallyAlly(ally.get());
             }
         }
 
@@ -260,6 +264,7 @@ namespace Racials::Imperial
         }
 
         if (windingUp) {
+            Hub::RecordWindUpCounter();
             g_lastBlockAt = {};
             AddStacks(a_hit.aggressor, 2, isBash ? "wind-up bash landed" : "wind-up counter landed");
         } else if (isBash) {
@@ -331,5 +336,13 @@ namespace Racials::Imperial
             Hub::SetStacks(player, g_legionAV, a_value, IMPERIAL_MAX_STACKS, "Legion Discipline",
                            "set from the Debug page");
         }
+    }
+
+    bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks)
+    {
+        if (g_legionAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
+        const auto cur = Hub::GetStacks(a_player, g_legionAV);
+        Hub::SetStacks(a_player, g_legionAV, cur + a_stacks, IMPERIAL_MAX_STACKS, "Legion Discipline", "external API");
+        return true;
     }
 }

@@ -5,6 +5,7 @@
 
 #include "Menu.h"
 #include "Notify.h"
+#include "Vfx.h"
 
 namespace
 {
@@ -73,6 +74,7 @@ namespace
 
             // The only feedback this gets, and it can't spam since the cut only happens once per recovery
             Notify::Show(THUUM_MESSAGE);
+            Vfx::PlayThuumRekindled(a_player, true);
         }
         g_voiceLastSeen = high->voiceRecoveryTime;
 
@@ -89,8 +91,10 @@ namespace
         if (!Hub::HasPerk(a_player, g_forms.perk)) return;
 
         g_crisisUsedThisFight = true;
+        Hub::RecordCrisisSurge();
         Hub::WakeOutOfCombat();
         Hub::CastOn(g_forms.crisis, a_player, a_player);
+        Vfx::PlayNordCrisis(a_player);
         Notify::Show(CRISIS_MESSAGE);
         logger::debug("power: Nord crisis answered, health below {:.0f}%", NORD_CRISIS_HEALTH * 100.0f);
     }
@@ -268,5 +272,13 @@ namespace Racials::Nord
     std::int32_t Stacks(RE::Actor* a_player)
     {
         return Hub::GetStacks(a_player, g_mettleAV);
+    }
+
+    bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks)
+    {
+        if (g_mettleAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
+        const auto cur = Hub::GetStacks(a_player, g_mettleAV);
+        Hub::SetStacks(a_player, g_mettleAV, cur + a_stacks, NORD_MAX_STACKS, "Sovngarde's Mettle", "external API");
+        return true;
     }
 }

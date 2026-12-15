@@ -3,8 +3,9 @@
 #include <cstdint>
 #include <string_view>
 
-/// The racial counter on the HUD, a FLICK window drawn over the game.
-/// The game thread publishes what to show, and FLICK's draw thread only ever reads that.
+#include "EmblemAtlas.h"
+
+// The racial counter on the HUD is a FLICK window drawn over the game; the game thread publishes readings into an atomic and FLICK's draw thread only reads them.
 
 namespace Hud
 {
@@ -52,6 +53,7 @@ namespace Hud
         const char* hudTitle{ "" };
         const char* crisisTitle{ "" };
         const char* iconGlyph{ "" };
+        EmblemAtlas::Icon emblemIcon{ EmblemAtlas::Icon::kPolarStar };
         std::int32_t defaultMax{ 5 };
         std::int32_t notch{ 0 };
         ColorRGB base{};
@@ -65,6 +67,7 @@ namespace Hud
         std::int32_t value{ 0 };
         std::int32_t max{ 0 };
         std::int32_t notch{ 0 };
+        std::int32_t crisisPower{ 0 };
         bool lit{ false };
         bool crisis{ false };
         bool inCombat{ false };
@@ -72,19 +75,19 @@ namespace Hud
         float timerFrac{ 0.0f };
     };
 
-    /// @brief Look up a race's emblem, palette and counter titles by its living EditorID (e.g. "NordRace").
+    // Looks up a race's emblem, palette, and counter titles by its living EditorID (e.g. "NordRace").
     [[nodiscard]] const RaceVisual* VisualForRace(std::string_view a_baseRaceEditorID);
 
-    /// @brief Look up the visual identity for a counter enum. Returns a neutral entry for kNone.
+    // Looks up the visual identity for a counter enum, returning a neutral entry for kNone.
     [[nodiscard]] const RaceVisual& VisualForCounter(Counter a_counter);
 
-    /// @brief Hand the widget the player's current counter. Call from the game thread.
+    // Publishes the player's current counter reading from the game thread.
     void Publish(const Reading& a_reading);
 
-    /// @brief Drop the last reading at once, with no fade. Call from the game thread on a load.
+    // Drops the last reading immediately with no fade; call from the game thread on load.
     void Clear();
 
-    /// @brief Register the widget with FLICK. Call once FLICK is connected.
+    // Registers the counter widget with FLICK once connected.
     void Register();
 
     [[nodiscard]] bool Enabled();
@@ -108,6 +111,6 @@ namespace Hud
     [[nodiscard]] bool AlwaysShow();
     void SetAlwaysShow(bool a_enabled);
 
-    /// @brief Restore every HUD visual option to its shipped default and write them to the INI.
+    // Restores every HUD visual option to its shipped default and writes them to Provenance.ini.
     void ResetDefaults();
 }

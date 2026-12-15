@@ -10,6 +10,7 @@
 
 #include "Notify.h"
 #include "TargetOverlay.h"
+#include "Vfx.h"
 
 // The ward hit event is only forward-declared in our headers, so define its layout here
 namespace RE
@@ -256,6 +257,7 @@ namespace
             }
         }
 
+        Vfx::PlayBretonCounterSeal(a_breton, liveTarget ? a_victim : nullptr);
         Notify::Show(COUNTER_SEAL_MESSAGE);
         if (liveTarget) {
             logger::debug("power: Lion's Counter-Seal ({}) on {}, drained 40 Magicka and silenced for 2s", a_trigger,
@@ -416,6 +418,9 @@ namespace Racials::Breton
     bool ShouldRefuseCast(RE::ActorMagicCaster* a_caster, RE::MagicItem* a_spell,
                           RE::MagicSystem::CannotCastReason* a_reason)
     {
+        if (!g_anySilenced.load(std::memory_order_acquire)) {
+            return false;
+        }
         if (!a_caster || !a_caster->actor || a_caster->flags.any(RE::ActorMagicCaster::Flags::kSkipCheckCast)) {
             return false;
         }
@@ -500,7 +505,10 @@ namespace Racials::Breton
 
         if (!g_stackTimerArmed || g_riposteAV == RE::ActorValue::kNone) return;
 
-        g_stackRemaining -= dt;
+        const float decayDt = Hub::ConsumeDecayDelta(dt);
+        if (decayDt <= 0.0f) return;
+
+        g_stackRemaining -= decayDt;
         if (g_stackRemaining <= 0.0f) {
             const auto cur = Hub::GetStacks(a_player, g_riposteAV);
             if (cur > 1) {
@@ -633,5 +641,17 @@ namespace Racials::Breton
                            "set from the Debug page");
             Hub::MarkHudDirty();
         }
+    }
+
+    bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks)
+    {
+        if (g_riposteAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
+        const auto cur = Hub::GetStacks(a_player, g_riposteAV);
+        g_stackRemaining = RIPOSTE_DURATION;
+        g_stackTimerMax = RIPOSTE_DURATION;
+        g_stackTimerArmed = true;
+        Hub::SetStacks(a_player, g_riposteAV, cur + a_stacks, BRETON_MAX_STACKS, "Direnni Riposte", "external API");
+        Hub::MarkHudDirty();
+        return true;
     }
 }

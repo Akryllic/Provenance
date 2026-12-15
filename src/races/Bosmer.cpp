@@ -6,6 +6,7 @@
 #include "GreenPact.h"
 #include "Menu.h"
 #include "TargetOverlay.h"
+#include "Vfx.h"
 
 namespace
 {
@@ -148,6 +149,7 @@ namespace Racials::Bosmer
                 Hub::CastOn(g_forms.markSpell, a_hit.aggressor, a_hit.victim);
                 g_markedTarget = a_hit.victim->GetHandle();
                 TargetOverlay::Track(a_hit.victim, TargetOverlay::Kind::kBosmerMark, g_forms.markSpell, 6.0f);
+                Vfx::PlayBosmerMark(a_hit.victim);
                 Hub::MarkHudDirty();
                 logger::debug("power: Mark of the Horn {} on {}", wasMarked ? "refreshed" : "branded",
                               Hub::Who(a_hit.victim));
@@ -158,6 +160,7 @@ namespace Racials::Bosmer
                     OwnCastGuard guard;
                     Hub::CastOn(g_forms.pactStaminaSpell, a_hit.aggressor, a_hit.aggressor);
                 }
+                Vfx::PlayBosmerPactShot(a_hit.victim);
                 logger::debug("power: Pact Shot restored 10 Stamina on {}", Hub::Who(a_hit.victim));
             } else {
                 Hub::BumpStacks(a_hit.aggressor, g_stacksAV, BOSMER_MAX_STACKS, "Green Pact", "bow hit");
@@ -171,6 +174,7 @@ namespace Racials::Bosmer
 
             const bool isMarked = g_forms.markSpell && Hub::HasActiveEffectFrom(a_hit.victim, g_forms.markSpell);
             if (isMarked) {
+                Vfx::PlayBosmerPounce(a_hit.victim);
                 DeferPounceSpend(a_hit.aggressor);
             } else {
                 Hub::SetStacks(a_hit.aggressor, g_stacksAV, 0, BOSMER_MAX_STACKS, "Green Pact",
@@ -242,5 +246,13 @@ namespace Racials::Bosmer
     {
         Hub::SetStacks(Hub::Player(), g_stacksAV, a_value, BOSMER_MAX_STACKS, "Green Pact",
                        "set from the Debug page");
+    }
+
+    bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks)
+    {
+        if (g_stacksAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
+        const auto cur = Hub::GetStacks(a_player, g_stacksAV);
+        Hub::SetStacks(a_player, g_stacksAV, cur + a_stacks, BOSMER_MAX_STACKS, "Green Pact", "external API");
+        return true;
     }
 }

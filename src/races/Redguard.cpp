@@ -7,6 +7,7 @@
 
 #include "Notify.h"
 #include "Settings.h"
+#include "Vfx.h"
 
 namespace
 {
@@ -147,7 +148,7 @@ namespace
     }
 
     void AdvanceShehai(RE::Actor* a_actor, std::int32_t a_steps, std::chrono::steady_clock::time_point a_now,
-                       const char* a_why)
+                       const char* a_why, bool a_deferVfx = false)
     {
         const std::int32_t prior = LiveShehaiCount(a_now);
         const std::int32_t target = std::max(1, g_shehai.hits.load());
@@ -168,6 +169,7 @@ namespace
             OwnCastGuard guard;
             Hub::CastOn(g_forms.shehaiSpell, a_actor, a_actor);
         }
+        Vfx::PlayRedguardShehai(a_actor, a_deferVfx);
         if (a_actor == Hub::Player()) {
             Hub::MarkHudDirty();
             Notify::Show(SHEHAI_MESSAGE);
@@ -279,6 +281,9 @@ namespace Racials::Redguard
         g_lastHitAt = now;
 
         const bool windingUp = IsWindingUp(a_hit.victim);
+        if (windingUp) {
+            Hub::RecordWindUpCounter();
+        }
         AdvanceShehai(a_hit.aggressor, windingUp ? 2 : 1, now,
                       windingUp ? "wind-up blade strike" : "blade strike");
     }
@@ -305,7 +310,7 @@ namespace Racials::Redguard
         }
         g_lastDodgeAt = now;
 
-        AdvanceShehai(a_player, 1, now, "combat dodge");
+        AdvanceShehai(a_player, 1, now, "combat dodge", true);
     }
 
     void OnEquip(const Internal::EquipContext& a_equip)
@@ -370,5 +375,16 @@ namespace Racials::Redguard
         g_shehai.gap = Settings::GetSetting("ShehaiGap", 0.25f);
         logger::info("Racials: Shehai tuning, {} steps in {:.1f}s, {:.2f}s gap.", g_shehai.hits.load(),
                      g_shehai.window.load(), g_shehai.gap.load());
+    }
+
+    bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks)
+    {
+        if (!a_player || !g_forms.shehaiSpell || !Hub::HasPerk(a_player, g_forms.perk)) return false;
+        if (Hub::HasActiveEffectFrom(a_player, g_forms.shehaiSpell)) {
+            Hub::MarkHudDirty();
+            return true;
+        }
+        AdvanceShehai(a_player, a_stacks, std::chrono::steady_clock::now(), "external API");
+        return true;
     }
 }

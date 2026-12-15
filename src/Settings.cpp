@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "IniText.h"
+#include "Theme.h"
 
 namespace
 {
@@ -349,6 +350,7 @@ namespace Settings
         std::ifstream file(INI_PATH);
         if (!file.is_open()) {
             logger::warn("{} not found. Using vanilla +10 defaults.", INI_PATH);
+            Theme::Load();
             return;
         }
 
@@ -439,6 +441,7 @@ namespace Settings
 
         logger::info("Loaded {} race attribute sections and {} menu defaults from {}", g_raceGains.size(),
                      g_menuSettings.size(), INI_PATH);
+        Theme::Load();
     }
 
     AttributeGains GetForRace(RE::TESRace* a_race)

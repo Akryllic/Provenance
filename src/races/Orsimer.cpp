@@ -12,6 +12,7 @@
 
 #include "Menu.h"
 #include "Notify.h"
+#include "Vfx.h"
 
 namespace
 {
@@ -95,7 +96,8 @@ namespace
         return missing * BLOODTHIRST_SPEND_MISSING * static_cast<float>(a_stacks) / static_cast<float>(ORC_MAX_STACKS);
     }
 
-    void HandleMeleeHit(RE::Actor* a_orc, RE::Actor* a_victim, bool a_powerAttack, bool a_hasDamage, float a_damage)
+    void HandleMeleeHit(RE::Actor* a_orc, RE::Actor* a_victim, bool a_powerAttack, bool a_hasDamage, float a_damage,
+                        bool a_fromPrecision)
     {
         const auto now = std::chrono::steady_clock::now();
         const bool isPlayer = a_orc == Hub::Player();
@@ -108,7 +110,7 @@ namespace
         if (!sameSwing) {
             // Read before spending or bumping, so a 6-stack power attack triggers Onryo Dread even if it spends the stack or lands above 70% Health
             if (a_powerAttack && stacksBefore >= ORC_MAX_STACKS) {
-                Hub::TriggerOnryoDread(a_orc);
+                Hub::TriggerOnryoDread(a_orc, false, a_fromPrecision);
             }
 
             // Bloodthirst Spend: only power attacks below 70% Health with stacks on a living foe spend the stack
@@ -129,7 +131,9 @@ namespace
                         if (g_forms.pariahSpell) {
                             Hub::CastOn(g_forms.pariahSpell, a_orc, a_orc);
                         }
+                        Vfx::PlayOrsimerBloodthirstSpend(a_orc, a_victim, a_fromPrecision);
                         if (isPlayer) {
+                            Hub::RecordCrisisSurge();
                             Notify::Show(BLOODTHIRST_SPEND_MESSAGE);
                         }
                         logger::debug("power: Bloodthirst spent {} stacks at {:.0f}% health for {:.1f} health and 5s Unbroken Pariah",
@@ -206,7 +210,7 @@ namespace
         g_precisionHits.fetch_add(1, std::memory_order_relaxed);
 
         const bool powerAttack = a_hitData.flags.any(RE::HitData::Flag::kPowerAttack);
-        HandleMeleeHit(aggressor, victim, powerAttack, true, a_hitData.totalDamage);
+        HandleMeleeHit(aggressor, victim, powerAttack, true, a_hitData.totalDamage, true);
     }
 
     void RegisterPrecision()
@@ -324,7 +328,7 @@ namespace Racials::Orsimer
         }
 
         if (a_hit.liveVictim) {
-            HandleMeleeHit(a_hit.aggressor, a_hit.victim, a_hit.powerAttack, false, 0.0f);
+            HandleMeleeHit(a_hit.aggressor, a_hit.victim, a_hit.powerAttack, false, 0.0f, false);
         } else if (a_hit.byPlayer) {
             // Logs which part of liveVictim failed, otherwise a corpse, a barrel and the player all look the same
             logger::debug("stack: no Oath-Forged, victim {}",
@@ -383,5 +387,13 @@ namespace Racials::Orsimer
     {
         Hub::SetStacks(Hub::Player(), g_orcStacksAV, a_value, ORC_MAX_STACKS, "Oath-Forged",
                        "set from the Debug page");
+    }
+
+    bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks)
+    {
+        if (g_orcStacksAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
+        const auto cur = Hub::GetStacks(a_player, g_orcStacksAV);
+        Hub::SetStacks(a_player, g_orcStacksAV, cur + a_stacks, ORC_MAX_STACKS, "Oath-Forged", "external API");
+        return true;
     }
 }
