@@ -265,7 +265,7 @@ namespace
         }
     }
 
-    // Fullscreen overlay drawn through RenderOverlay so FLICK's kHideWithHUD and menu suppression apply cleanly (Fuzzlesz/FUCK/src/FUCK-Man.cpp:1106-1148)
+    // Fullscreen overlay drawn through RenderOverlay so FLICK's kHideWithHUD and menu suppression apply cleanly (Fuzzlesz/FUCK/src/FUCK-Man.cpp:1121-1163)
     class TargetOverlayWindow final : public FUCK::IWindow
     {
     public:
@@ -553,7 +553,7 @@ namespace TargetOverlay
         const bool paused = ui && ui->GameIsPaused();
         const float dt = paused ? 0.0f : std::clamp(a_delta, 0.0f, MAX_TICK_DT);
 
-        // Project on the game thread so RenderOverlay never touches NiCamera or actor 3D (Fuzzlesz/FUCK/src/FUCK-Host.cpp:1070-1094)
+        // Project on the game thread so RenderOverlay never touches NiCamera or actor 3D (Fuzzlesz/FUCK/src/FUCK-Host.cpp:1070-1102)
         auto* camera = RE::Main::WorldRootCamera();
         const auto placement = ResolvePlacement();
         const RE::NiPoint3 eyePos = camera ? camera->world.translate : (a_player ? a_player->GetPosition() : RE::NiPoint3{});
@@ -616,7 +616,7 @@ namespace TargetOverlay
             if (sz <= 0.0f || sz >= 1.0f) continue;
             if (sx < 0.01f || sx > 0.99f || sy < 0.01f || sy > 0.99f) continue;
 
-            // Flip Y from DirectX/NiCamera bottom-left origin into top-left viewport space (Fuzzlesz/FUCK/src/FUCK-Host.cpp:1091)
+            // Flip Y from DirectX/NiCamera bottom-left origin into top-left viewport space (Fuzzlesz/FUCK/src/FUCK-Host.cpp:1099)
             const float ny = 1.0f - sy;
 
             const float distT = std::clamp((dist - NEAR_SCALE_DIST) / (FAR_SCALE_DIST - NEAR_SCALE_DIST), 0.0f, 1.0f);

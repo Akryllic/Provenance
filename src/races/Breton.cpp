@@ -341,7 +341,7 @@ namespace
         }
     };
 
-    // PlayerCharacter VTABLE[4] is MagicTarget (InTheBottle/Empyrean/src/hooks/hooks.cpp:103), and slot 0x0B is CheckAbsorb (Ghidra 1.6.1170 decomp @ 0x1406c2750)
+    // PlayerCharacter VTABLE[4] is MagicTarget (InTheBottle/Empyrean/src/hooks/hooks.cpp:105), and slot 0x0B is CheckAbsorb (Ghidra 1.6.1170 decomp @ 0x1406c2750)
     bool HookCheckAbsorb(RE::MagicTarget* a_this, RE::Actor* a_actor, RE::MagicItem* a_magicItem,
                          const RE::Effect* a_effect)
     {

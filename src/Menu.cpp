@@ -222,7 +222,7 @@ namespace Menu
 
     void Register()
     {
-        // Connect under our plugin name, then register the pages once, same as ItzIvy05/Show-Player-In-Inventory/src/SettingsUI.cpp:582-589
+        // Connect under our plugin name, then register the pages once, same as ItzIvy05/Show-Player-In-Inventory/src/SettingsUI.cpp:735-741
         if (!FUCK::Connect(SKSE::GetPluginName().data())) {
             logger::info("Menu: FLICK not connected, no menu registered.");
             return;

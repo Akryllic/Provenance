@@ -255,7 +255,7 @@ namespace MenuDetail
             }
         }
 
-        // Runs as a game task, which SKSE runs on the main thread (alandtse/devbench/src/MainThread.cpp:15-18,60)
+        // Runs as a game task, which SKSE runs on the main thread (alandtse/devbench/src/platform/skyrim/MainThread.cpp:15-18,60)
         [[nodiscard]] Card BuildCard()
         {
             Card card;
