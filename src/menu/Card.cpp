@@ -107,6 +107,7 @@ namespace MenuDetail
             auto& s = State();
             Refresh(s.negativesView, Menu::RacialNegativesEnabled() ? 1.0f : 0.0f);
             Refresh(s.masteryView, Menu::DrawbackMasteryEnabled() ? 1.0f : 0.0f);
+            Refresh(s.momentumView, static_cast<float>(Menu::MomentumMode()));
             Refresh(s.meleeView, s.thuumMelee ? s.thuumMelee->value : 0.0f);
             Refresh(s.powerView, s.thuumPower ? s.thuumPower->value : 0.0f);
             g_switchesSynced.store(true, std::memory_order_release);

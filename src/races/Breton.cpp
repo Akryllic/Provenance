@@ -79,6 +79,16 @@ namespace
 
     std::chrono::steady_clock::time_point g_lastGain{};
 
+    // Set when an Any Source gain fills the counter, so the same swing or spell cannot spend the stack it just earned
+    std::chrono::steady_clock::time_point g_reachedMaxAt{};
+
+    [[nodiscard]] bool JustReachedMax()
+    {
+        if (g_reachedMaxAt == std::chrono::steady_clock::time_point{}) return false;
+        const float since = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_reachedMaxAt).count();
+        return since >= 0.0f && since < BRETON_GAIN_GAP;
+    }
+
     std::mt19937 g_rng{ std::random_device{}() };
 
     std::mutex g_silenceMutex;
@@ -270,6 +280,8 @@ namespace
     void DeferCounterSeal(RE::Actor* a_breton, RE::Actor* a_victim, const char* a_trigger, bool a_carrySpellPower)
     {
         // Both weapon hits and weapon enchantments fire before ModAttackDamage finishes, so defer the spend one task tick so 3-stack hits keep +24%
+        // Stamp the shared debounce now so an Any Source task from the same hit cannot gain before the spend runs
+        Hub::NoteMomentumChange();
         if (auto* tasks = SKSE::GetTaskInterface()) {
             g_counterSealPending = true;
             const auto session = g_sessionId;
@@ -447,6 +459,7 @@ namespace Racials::Breton
         g_stackTimerMax = RIPOSTE_DURATION;
         g_carryRemaining = 0.0f;
         g_lastGain = {};
+        g_reachedMaxAt = {};
 
         {
             std::scoped_lock lock(g_silenceMutex);
@@ -515,13 +528,13 @@ namespace Racials::Breton
                 g_stackRemaining = RIPOSTE_DECAY_STEP;
                 g_stackTimerMax = RIPOSTE_DECAY_STEP;
                 Hub::SetStacks(a_player, g_riposteAV, cur - 1, BRETON_MAX_STACKS, "Direnni Riposte",
-                               "stepped decay");
+                               "stepped decay", false);
             } else {
                 g_stackRemaining = 0.0f;
                 g_stackTimerMax = RIPOSTE_DURATION;
                 g_stackTimerArmed = false;
                 Hub::SetStacks(a_player, g_riposteAV, 0, BRETON_MAX_STACKS, "Direnni Riposte",
-                               "expired");
+                               "expired", false);
             }
         }
     }
@@ -529,7 +542,7 @@ namespace Racials::Breton
     void OnLeaveCombat(RE::Actor* a_actor)
     {
         if (!a_actor || a_actor == Hub::Player()) return;
-        Hub::SetStacks(a_actor, g_riposteAV, 0, BRETON_MAX_STACKS, "Direnni Riposte", "left combat");
+        Hub::SetStacks(a_actor, g_riposteAV, 0, BRETON_MAX_STACKS, "Direnni Riposte", "left combat", false);
     }
 
     void OnHitDealt(const Internal::HitContext& a_hit)
@@ -540,7 +553,7 @@ namespace Racials::Breton
         if (!Hub::HasPerk(a_hit.aggressor, g_forms.perk)) return;
 
         const auto stacks = Hub::GetStacks(a_hit.aggressor, g_riposteAV);
-        if (stacks < BRETON_MAX_STACKS) return;
+        if (stacks < BRETON_MAX_STACKS || JustReachedMax()) return;
 
         DeferCounterSeal(a_hit.aggressor, a_hit.victim, "weapon strike", false);
     }
@@ -590,7 +603,7 @@ namespace Racials::Breton
         if (!Hub::HasPerk(a_apply.caster, g_forms.perk)) return;
 
         const auto stacks = Hub::GetStacks(a_apply.caster, g_riposteAV);
-        if (stacks < BRETON_MAX_STACKS) return;
+        if (stacks < BRETON_MAX_STACKS || JustReachedMax()) return;
 
         DeferCounterSeal(a_apply.caster, a_apply.target, "offensive spell", true);
     }
@@ -653,5 +666,20 @@ namespace Racials::Breton
         Hub::SetStacks(a_player, g_riposteAV, cur + a_stacks, BRETON_MAX_STACKS, "Direnni Riposte", "external API");
         Hub::MarkHudDirty();
         return true;
+    }
+
+    // At three stacks the weapon strike or offensive spell spends Counter-Seal in its own handler, so a full or pending counter adds nothing
+    bool OnAnySource(const Internal::AnySourceContext& a_ctx)
+    {
+        if (g_castingOwnSpell || g_counterSealPending || g_riposteAV == RE::ActorValue::kNone) return false;
+        if (!Hub::HasPerk(a_ctx.player, g_forms.perk)) return false;
+        const auto before = Hub::GetStacks(a_ctx.player, g_riposteAV);
+        if (before >= BRETON_MAX_STACKS) return false;
+        BuildRiposteStack(a_ctx.player, a_ctx.magic ? "any-source offensive magic" : "any-source hit");
+        const auto after = Hub::GetStacks(a_ctx.player, g_riposteAV);
+        if (after >= BRETON_MAX_STACKS) {
+            g_reachedMaxAt = std::chrono::steady_clock::now();
+        }
+        return after > before;
     }
 }

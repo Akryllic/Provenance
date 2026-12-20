@@ -42,6 +42,9 @@ namespace
     std::chrono::steady_clock::time_point g_mettleLastSwing{};
     std::chrono::steady_clock::time_point g_mettleLastShout{};
 
+    // The last shout already earned its stack at cast, so its landing must not add a second one under Any Source
+    const RE::MagicItem* g_lastShoutSpell{ nullptr };
+
     // Only once per recovery, the cuts stack and enough kills would take the cooldown down to nothing
     void TryThuumRekindled(RE::Actor* a_player)
     {
@@ -151,6 +154,7 @@ namespace Racials::Nord
         g_crisisUsedThisFight = false;
         g_mettleLastSwing = {};
         g_mettleLastShout = {};
+        g_lastShoutSpell = nullptr;
     }
 
     bool HasRacialPerk(RE::Actor* a_actor)
@@ -181,13 +185,13 @@ namespace Racials::Nord
         const auto mettle = Hub::GetStacks(a_player, g_mettleAV);
         if (mettle > 0) {
             Hub::SetStacks(a_player, g_mettleAV, mettle - 1, NORD_MAX_STACKS, "Sovngarde's Mettle",
-                           "cooling out of combat");
+                           "cooling out of combat", false);
         }
     }
 
     void OnLeaveCombat(RE::Actor* a_actor)
     {
-        Hub::SetStacks(a_actor, g_mettleAV, 0, NORD_MAX_STACKS, "Sovngarde's Mettle", "left combat");
+        Hub::SetStacks(a_actor, g_mettleAV, 0, NORD_MAX_STACKS, "Sovngarde's Mettle", "left combat", false);
     }
 
     void OnHitDealt(const Internal::HitContext& a_hit)
@@ -221,6 +225,7 @@ namespace Racials::Nord
         // VoiceSpellFireHandler assigns voiceRecoveryTime after SpellCast returns, so clear the per-shout cut latch here
         g_thuumCutThisRecovery = false;
         g_voiceLastSeen = 0.0f;
+        g_lastShoutSpell = a_cast.magic;
 
         if (g_mettleAV == RE::ActorValue::kNone || !Hub::HasPerk(a_cast.caster, g_forms.perk)) return;
 
@@ -279,6 +284,24 @@ namespace Racials::Nord
         if (g_mettleAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
         const auto cur = Hub::GetStacks(a_player, g_mettleAV);
         Hub::SetStacks(a_player, g_mettleAV, cur + a_stacks, NORD_MAX_STACKS, "Sovngarde's Mettle", "external API");
+        return true;
+    }
+
+    // Light attacks, ranged hits and offensive magic add the stack that power attacks, bashes and shouts already earn
+    bool OnAnySource(const Internal::AnySourceContext& a_ctx)
+    {
+        if (g_mettleAV == RE::ActorValue::kNone || !Hub::HasPerk(a_ctx.player, g_forms.perk)) return false;
+        if (a_ctx.magic) {
+            if (a_ctx.magicItem && a_ctx.magicItem->GetSpellType() == RE::MagicSystem::SpellType::kVoicePower) {
+                return false;
+            }
+            if (g_lastShoutSpell && a_ctx.effect && Hub::MagicProducesEffect(g_lastShoutSpell, a_ctx.effect)) {
+                return false;
+            }
+        }
+        if (Hub::GetStacks(a_ctx.player, g_mettleAV) >= NORD_MAX_STACKS) return false;
+        Hub::BumpStacks(a_ctx.player, g_mettleAV, NORD_MAX_STACKS, "Sovngarde's Mettle",
+                        a_ctx.magic ? "any-source offensive magic" : "any-source hit");
         return true;
     }
 }

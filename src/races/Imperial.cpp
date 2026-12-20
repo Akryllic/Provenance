@@ -55,9 +55,13 @@ namespace
         ~OwnCastGuard() { g_castingOwnSpell = prev; }
     };
 
+    // Mode 0 leaves fists out, Any Weapon and Any Source count every weapon except a staff
     [[nodiscard]] bool IsImperialWeapon(const RE::TESObjectWEAP* a_weapon)
     {
         if (!a_weapon) return false;
+        if (Hub::AnyWeaponMode()) {
+            return !a_weapon->IsStaff();
+        }
         return (a_weapon->IsMelee() && !a_weapon->IsHandToHandMelee()) || a_weapon->IsBow() ||
                a_weapon->IsCrossbow();
     }
@@ -204,7 +208,7 @@ namespace Racials::Imperial
         const auto stacks = Hub::GetStacks(a_player, g_legionAV);
         if (stacks > 0) {
             Hub::SetStacks(a_player, g_legionAV, stacks - 1, IMPERIAL_MAX_STACKS, "Legion Discipline",
-                           "cooling out of combat");
+                           "cooling out of combat", false);
         }
     }
 
@@ -214,7 +218,7 @@ namespace Racials::Imperial
             g_lastBlockAt = {};
             g_reachedMaxAt = {};
         }
-        Hub::SetStacks(a_actor, g_legionAV, 0, IMPERIAL_MAX_STACKS, "Legion Discipline", "left combat");
+        Hub::SetStacks(a_actor, g_legionAV, 0, IMPERIAL_MAX_STACKS, "Legion Discipline", "left combat", false);
     }
 
     void OnHitDealt(const Internal::HitContext& a_hit)
@@ -224,8 +228,8 @@ namespace Racials::Imperial
 
         const bool isBash = a_hit.bashed;
         const bool isWeaponHit = IsImperialWeapon(a_hit.weapon);
-        const bool isMeleePower =
-            a_hit.powerAttack && a_hit.meleeWeaponHit && a_hit.weapon && !a_hit.weapon->IsHandToHandMelee();
+        const bool isMeleePower = a_hit.powerAttack && a_hit.meleeWeaponHit && a_hit.weapon &&
+                                  (Hub::AnyWeaponMode() || !a_hit.weapon->IsHandToHandMelee());
         if (!isBash && !isWeaponHit) return;
 
         if (!Hub::HasPerk(a_hit.aggressor, g_forms.perk)) return;
@@ -343,6 +347,26 @@ namespace Racials::Imperial
         if (g_legionAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
         const auto cur = Hub::GetStacks(a_player, g_legionAV);
         Hub::SetStacks(a_player, g_legionAV, cur + a_stacks, IMPERIAL_MAX_STACKS, "Legion Discipline", "external API");
+        return true;
+    }
+
+    // Blocks, bashes and counters keep their own gains and the Riposte spend runs first in OnHitDealt; any other attack or offensive spell adds one
+    bool OnAnySource(const Internal::AnySourceContext& a_ctx)
+    {
+        if (g_castingOwnSpell || g_legionAV == RE::ActorValue::kNone || !Hub::HasPerk(a_ctx.player, g_forms.perk)) {
+            return false;
+        }
+        const auto stacks = Hub::GetStacks(a_ctx.player, g_legionAV);
+        if (stacks >= IMPERIAL_MAX_STACKS) return false;
+        const auto now = std::chrono::steady_clock::now();
+        if (!a_ctx.magic) {
+            // Keep a wide light cleave from granting a second wind-up counter stack on another enemy struck by the same swing
+            g_lastSwingGain = now;
+        }
+        if (stacks + 1 >= IMPERIAL_MAX_STACKS) {
+            g_reachedMaxAt = now;
+        }
+        AddStacks(a_ctx.player, 1, a_ctx.magic ? "any-source offensive magic" : "any-source hit");
         return true;
     }
 }

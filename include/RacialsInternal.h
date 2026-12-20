@@ -72,6 +72,25 @@ namespace Racials::Internal
         bool liveVictim{ false };
     };
 
+    // One player hit or hostile effect landing on a live enemy, offered to every race under Momentum Mode 2 (Any Source).
+    // Each race's normal handler has already run for the same event, so a race only adds what its own triggers did not.
+    struct AnySourceContext
+    {
+        RE::Actor* player{ nullptr };
+        RE::Actor* victim{ nullptr };
+        RE::TESObjectWEAP* weapon{ nullptr };
+        const RE::MagicItem* magicItem{ nullptr };
+        const RE::EffectSetting* effect{ nullptr };
+        bool magic{ false };
+        bool bashed{ false };
+        bool bowHit{ false };
+        bool meleeWeaponHit{ false };
+        bool powerAttack{ false };
+    };
+
+    // Shortest gap between two Any Source gains, shared by every race and both hit and effect events
+    inline constexpr float ANY_SOURCE_GAP = 0.25f;
+
     void RecordFormLookup(bool a_found);
 
     // Editor ID first, load-order fallback
@@ -134,11 +153,27 @@ namespace Racials::Internal
     [[nodiscard]] RE::BGSKeyword* WeapTypeBow();
     [[nodiscard]] RE::BGSKeyword* WeapTypeSword();
 
+    // Momentum Mode in [0, 2] from the save-stored global; AnyWeaponMode is Mode 1 or 2, AnySourceMode is Mode 2.
+    [[nodiscard]] std::int32_t MomentumMode();
+    [[nodiscard]] bool AnyWeaponMode();
+    [[nodiscard]] bool AnySourceMode();
+
+    // Caches Provenance.esp's file at kDataLoaded so IsOwnForm is a pointer compare.
+    void ResolveOwnFile();
+
+    // True when a_form was first defined in Provenance.esp, so our own procs never feed Any Source stacks.
+    [[nodiscard]] bool IsOwnForm(const RE::TESForm* a_form);
+
+    // Any change to the player's counter starts the shared Any Source gap, so a spend or a normal gain on an event blocks a second gain.
+    void NoteMomentumChange() noexcept;
+    [[nodiscard]] bool AnySourceGainReady() noexcept;
+    void ResetMomentumGate() noexcept;
+
     // Resolves one AVG extra value by name and turns kTotal into kNone
     [[nodiscard]] RE::ActorValue ResolveExtraValue(const char* a_name);
     [[nodiscard]] std::int32_t GetStacks(RE::Actor* a_actor, RE::ActorValue a_av);
     void SetStacks(RE::Actor* a_actor, RE::ActorValue a_av, std::int32_t a_value, std::int32_t a_max,
-                   const char* a_counter, const char* a_why);
+                   const char* a_counter, const char* a_why, bool a_noteMomentum = true);
     void BumpStacks(RE::Actor* a_actor, RE::ActorValue a_av, std::int32_t a_max, const char* a_counter,
                     const char* a_why);
     void WakeOutOfCombat();
@@ -185,6 +220,7 @@ namespace Racials::Nord
     void DebugSetStacks(std::int32_t a_value);
     [[nodiscard]] std::int32_t Stacks(RE::Actor* a_player);
     [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
+    [[nodiscard]] bool OnAnySource(const Internal::AnySourceContext& a_ctx);
 }
 
 namespace Racials::Argonian
@@ -207,6 +243,7 @@ namespace Racials::Argonian
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
     [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
+    [[nodiscard]] bool OnAnySource(const Internal::AnySourceContext& a_ctx);
 }
 
 namespace Racials::Altmer
@@ -227,6 +264,7 @@ namespace Racials::Altmer
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
     [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
+    [[nodiscard]] bool OnAnySource(const Internal::AnySourceContext& a_ctx);
 }
 
 namespace Racials::Dunmer
@@ -251,6 +289,8 @@ namespace Racials::Dunmer
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
     [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
+    [[nodiscard]] bool OnAnySource(const Internal::AnySourceContext& a_ctx);
+    void TryAnySourceAshBrandSear(const Internal::AnySourceContext& a_ctx);
 }
 
 namespace Racials::Imperial
@@ -267,6 +307,7 @@ namespace Racials::Imperial
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
     [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
+    [[nodiscard]] bool OnAnySource(const Internal::AnySourceContext& a_ctx);
 }
 
 namespace Racials::Khajiit
@@ -286,6 +327,7 @@ namespace Racials::Khajiit
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
     [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
+    [[nodiscard]] bool OnAnySource(const Internal::AnySourceContext& a_ctx);
 }
 
 namespace Racials::Breton
@@ -305,6 +347,7 @@ namespace Racials::Breton
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
     [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
+    [[nodiscard]] bool OnAnySource(const Internal::AnySourceContext& a_ctx);
 }
 
 namespace Racials::Orsimer
@@ -326,6 +369,7 @@ namespace Racials::Orsimer
     [[nodiscard]] float BloodthirstDamageShare();
     void DebugSetStacks(std::int32_t a_value);
     [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
+    [[nodiscard]] bool OnAnySource(const Internal::AnySourceContext& a_ctx);
 }
 
 namespace Racials::Redguard
@@ -345,6 +389,7 @@ namespace Racials::Redguard
     [[nodiscard]] ShehaiTuning& Shehai();
     void LoadShehaiTuning();
     [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
+    [[nodiscard]] bool OnAnySource(const Internal::AnySourceContext& a_ctx);
 }
 
 namespace Racials::Bosmer
@@ -362,4 +407,5 @@ namespace Racials::Bosmer
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);
     [[nodiscard]] bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks);
+    [[nodiscard]] bool OnAnySource(const Internal::AnySourceContext& a_ctx);
 }

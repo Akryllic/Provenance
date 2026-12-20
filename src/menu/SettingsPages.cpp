@@ -169,13 +169,37 @@ namespace MenuDetail
                     "Allow with Penalty Spell: allows harvesting but casts the Green Pact Oath penalty spell.\n"
                     "Off: no harvesting restriction and no forbidden food penalty, the rest of Bosmer stays.");
 
+                FUCK::SeparatorText("Momentum");
+                int momentumMode = std::clamp(static_cast<int>(s.momentumView.shown.load() + 0.5f), 0, MOMENTUM_MODE_MAX);
+                const char* momentumModes[] = { "Signature Triggers", "Any Weapon", "Any Source" };
+                if (FUCK::Combo("Momentum Mode", &momentumMode, momentumModes, static_cast<int>(std::size(momentumModes)))) {
+                    momentumMode = std::clamp(momentumMode, 0, MOMENTUM_MODE_MAX);
+                    s.momentumMode = momentumMode;
+                    Post(s.momentumModeGlobal, s.momentumView, GLOBAL_MOMENTUM_MODE, "MomentumMode",
+                         static_cast<float>(momentumMode));
+                    RunOnGame([]() { Racials::OnMomentumModeChanged(); });
+                }
+                FUCK::SetTooltip(
+                    "What builds your race's momentum counter and which weapons its bonuses reach.\n\n"
+                    "Signature Triggers: each race builds stacks its own way with its signature weapons.\n"
+                    "Lunar Rhythm and Shehai bonuses still reach any weapon once earned.\n\n"
+                    "Any Weapon: the same race triggers, but every weapon and off-hand counts,\n"
+                    "including two-handed, unarmed, bows, crossbows, shields and off-hand spells.\n\n"
+                    "Any Source: Any Weapon, plus any hostile hit or offensive spell, staff or shout\n"
+                    "builds stacks for every race, at most one gain every quarter second.");
+                if (!s.momentumModeGlobal) {
+                    FUCK::TextColoredWrapped(Theme::Current().badInk, "%s",
+                                             "Momentum Mode setting missing from Provenance.esp, record bonuses stay on Signature Triggers.");
+                }
+
                 FUCK::SeparatorText("Dunmer");
                 SliderSettingLocal(
                     "Veloth's Pyre", s.pyreHealth, "PyreHealth", 0.0f, static_cast<float>(PYRE_HEALTH_MAX),
                     "%.0f%% health",
                     "Health a Dunmer must drop to from hostile combat damage before Veloth's Pyre erupts once per fight.\n"
                     "Consumes 0 to 3 Cinder-Edge stacks to scale blast radius, shove, 3 to 6s Onryo Dread and terror,\n"
-                    "10 to 17.5 Fire/s over 5s, +40% Fire Resistance for 20s, and matching Ash-Brand on a right-hand blade.\n"
+                    "10 to 17.5 Fire/s over 5s, +40% Fire Resistance for 20s, and matching Ash-Brand on a right-hand blade\n"
+                    "(any weapon under Any Weapon or Any Source momentum).\n"
                     "Re-arms after 10s continuously out of combat. Set to 0 to disable.");
 
                 FUCK::SeparatorText("Nord");
@@ -201,7 +225,8 @@ namespace MenuDetail
                 FUCK::SeparatorText("Redguard");
                 auto& shehai = Racials::Shehai();
                 SliderSettingInt("Shehai Steps", shehai.hits, "ShehaiHits", 2, 6,
-                                 "Blade strikes or combat dodges in Redguard stance that awaken the Shehai.");
+                                 "Strikes or combat dodges in Redguard stance that awaken the Shehai.\n"
+                                 "Signature Triggers needs a one-handed sword stance and blade strikes; Any Weapon and Any Source take any loadout.");
 
                 SliderSettingLocal("Shehai Window", shehai.window, "ShehaiWindow", 1.0f, 10.0f, "%.1f s",
                                    "How long you have between steps before the combo count resets.");
@@ -386,6 +411,9 @@ namespace MenuDetail
                     Post(s.racialNegatives, s.negativesView, GLOBAL_RACIAL_NEGATIVES, "RacialDrawbacks", 1.0f);
                     s.drawbackMastery = true;
                     Post(s.drawbackMasteryGlobal, s.masteryView, GLOBAL_DRAWBACK_MASTERY, "DrawbackMastery", 1.0f);
+                    s.momentumMode = static_cast<std::int32_t>(MOMENTUM_MODE_SHIPPED);
+                    Post(s.momentumModeGlobal, s.momentumView, GLOBAL_MOMENTUM_MODE, "MomentumMode", MOMENTUM_MODE_SHIPPED);
+                    RunOnGame([]() { Racials::OnMomentumModeChanged(); });
                     GreenPact::SetMode(GreenPact::Mode::kBlock);
                     Settings::SaveSetting("GreenPactMode", 0.0f);
 

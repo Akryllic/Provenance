@@ -43,6 +43,9 @@ namespace
     bool g_castingOwnSpell{ false };
     bool g_checkOrphanedBuffs{ false };
     std::chrono::steady_clock::time_point g_lastGain{};
+    std::chrono::steady_clock::time_point g_reachedMaxFromCastAt{};
+    std::chrono::steady_clock::time_point g_lastMagicSearAt{};
+    std::chrono::steady_clock::time_point g_ashBrandIgnitedAt{};
 
     std::int32_t g_ashBrandTier{ 0 };
 
@@ -119,6 +122,15 @@ namespace
     [[nodiscard]] bool IsRightHandBlade(RE::Actor* a_actor, const RE::TESObjectWEAP* a_hitWeapon)
     {
         if (!a_actor || !a_hitWeapon) return false;
+        // Any Weapon and Any Source take any weapon in either hand, including bows and hostile staves (Fire or Illusion staves in Any Source already count at cast)
+        if (Racials::Internal::AnyWeaponMode()) {
+            if (a_hitWeapon->IsStaff()) {
+                const auto* ench = a_hitWeapon->formEnchanting;
+                if (!ench || !ench->IsHostile()) return false;
+                if (Racials::Internal::AnySourceMode() && IsFireOrIllusionCast(ench)) return false;
+            }
+            return true;
+        }
         if (!a_hitWeapon->IsOneHandedSword() && !a_hitWeapon->IsOneHandedDagger()) {
             return false;
         }
@@ -133,6 +145,15 @@ namespace
             return false;
         }
         return rightWeap == a_hitWeapon;
+    }
+
+    // A landed Destruction Fire or Illusion effect whose cast already built or spent Cinder-Edge in OnSpellCast
+    [[nodiscard]] bool IsFireOrIllusionEffect(const RE::EffectSetting* a_effect)
+    {
+        if (!a_effect) return false;
+        return a_effect->data.associatedSkill == RE::ActorValue::kIllusion ||
+               (a_effect->data.associatedSkill == RE::ActorValue::kDestruction && g_forms.magicDamageFire &&
+                a_effect->HasKeyword(g_forms.magicDamageFire));
     }
 
     void ClearCarry(RE::Actor* a_player, const char* a_why)
@@ -215,6 +236,7 @@ namespace
                 Hub::DispelEffectsFrom(a_dunmer, g_forms.ashBrandBuffSpell);
             }
             g_ashBrandTier = tier;
+            g_ashBrandIgnitedAt = std::chrono::steady_clock::now();
             OwnCastGuard guard;
             Hub::CastOn(g_forms.ashBrandBuffSpell, a_dunmer, a_dunmer);
             Hub::MarkHudDirty();
@@ -246,6 +268,8 @@ namespace
             }
         }
 
+        // Stamp the magic-sear gap so a trailing enchantment or poison task from this same weapon swing cannot sear a second time
+        g_lastMagicSearAt = std::chrono::steady_clock::now();
         OwnCastGuard guard;
         Hub::CastOn(hitSpell, a_dunmer, a_victim);
         TargetOverlay::Track(a_victim, TargetOverlay::Kind::kDunmerAshBrand, hitSpell, 5.0f,
@@ -293,13 +317,14 @@ namespace Racials::Dunmer::Detail
     bool GrantAshBrandFromPyre(RE::Actor* a_dunmer, std::int32_t a_tier)
     {
         if (!a_dunmer || a_tier <= 0 || !g_forms.ashBrandBuffSpell) return false;
-        if (!HasRightHandBladeEquipped(a_dunmer)) return false;
+        if (!Hub::AnyWeaponMode() && !HasRightHandBladeEquipped(a_dunmer)) return false;
 
         const std::int32_t tier = std::clamp(a_tier, 1, DUNMER_MAX_STACKS);
         if (Hub::HasActiveEffectFrom(a_dunmer, g_forms.ashBrandBuffSpell)) {
             Hub::DispelEffectsFrom(a_dunmer, g_forms.ashBrandBuffSpell);
         }
         g_ashBrandTier = tier;
+        g_ashBrandIgnitedAt = {};
         {
             OwnCastGuard guard;
             Hub::CastOn(g_forms.ashBrandBuffSpell, a_dunmer, a_dunmer);
@@ -363,6 +388,9 @@ namespace Racials::Dunmer
         g_castingOwnSpell = false;
         g_checkOrphanedBuffs = true;
         g_lastGain = {};
+        g_reachedMaxFromCastAt = {};
+        g_lastMagicSearAt = {};
+        g_ashBrandIgnitedAt = {};
         g_ashBrandTier = 0;
         g_carryMagic = nullptr;
         g_carryElapsed = 0.0f;
@@ -438,27 +466,28 @@ namespace Racials::Dunmer
         const auto stacks = Hub::GetStacks(a_player, g_cinderEdgeAV);
         if (stacks > 0) {
             Hub::SetStacks(a_player, g_cinderEdgeAV, stacks - 1, DUNMER_MAX_STACKS, "Cinder-Edge",
-                           "cooling out of combat");
+                           "cooling out of combat", false);
         }
     }
 
     void OnLeaveCombat(RE::Actor* a_actor)
     {
-        Hub::SetStacks(a_actor, g_cinderEdgeAV, 0, DUNMER_MAX_STACKS, "Cinder-Edge", "left combat");
+        Hub::SetStacks(a_actor, g_cinderEdgeAV, 0, DUNMER_MAX_STACKS, "Cinder-Edge", "left combat", false);
     }
 
     void OnHitDealt(const Internal::HitContext& a_hit)
     {
         if (g_castingOwnSpell || !a_hit.byPlayer || !a_hit.liveVictim) return;
-        if (g_carryMagic && !g_carryHitReceived && Hub::MagicMatchesHitSource(g_carryMagic, a_hit.source)) {
+        const bool isCarryImpact = g_carryMagic && Hub::MagicMatchesHitSource(g_carryMagic, a_hit.source);
+        if (isCarryImpact && !g_carryHitReceived) {
             g_carryHitReceived = true;
             g_carryHitElapsed = 0.0f;
         }
-        if (a_hit.bashed || !IsRightHandBlade(a_hit.aggressor, a_hit.weapon)) return;
+        if (a_hit.bashed || isCarryImpact || !IsRightHandBlade(a_hit.aggressor, a_hit.weapon)) return;
         if (!Hub::HasPerk(a_hit.aggressor, g_forms.perk)) return;
 
         TryAshBrandHit(a_hit.aggressor, a_hit.victim);
-        BuildCinderEdge(a_hit.aggressor, "right-hand blade hit");
+        BuildCinderEdge(a_hit.aggressor, Hub::AnyWeaponMode() ? "weapon hit" : "right-hand blade hit");
     }
 
     void OnHitTaken(const Internal::IncomingHitContext& a_hit)
@@ -477,6 +506,28 @@ namespace Racials::Dunmer
         }
 
         const auto stacks = Hub::GetStacks(a_cast.caster, g_cinderEdgeAV);
+
+        // Any Source lets a pure caster fill Cinder-Edge with Fire and Illusion casts, then ignite at three stacks
+        if (Hub::AnySourceMode()) {
+            const auto now = std::chrono::steady_clock::now();
+            if (stacks < DUNMER_MAX_STACKS) {
+                BuildCinderEdge(a_cast.caster, "Fire or Illusion cast");
+                if (Hub::GetStacks(a_cast.caster, g_cinderEdgeAV) >= DUNMER_MAX_STACKS) {
+                    g_reachedMaxFromCastAt = now;
+                }
+                return;
+            }
+            // A dual cast fires both hands on one release, so do not ignite on the same cast that just reached three stacks
+            if (g_reachedMaxFromCastAt != std::chrono::steady_clock::time_point{}) {
+                const float sinceMax = std::chrono::duration<float>(now - g_reachedMaxFromCastAt).count();
+                if (sinceMax >= 0.0f && sinceMax < CINDER_DEDUP_GAP) {
+                    return;
+                }
+            }
+            IgniteAshBrand(a_cast.caster, stacks, a_cast.magic);
+            return;
+        }
+
         if (stacks <= 0) return;
 
         IgniteAshBrand(a_cast.caster, stacks, a_cast.magic);
@@ -557,5 +608,53 @@ namespace Racials::Dunmer
         const auto cur = Hub::GetStacks(a_player, g_cinderEdgeAV);
         Hub::SetStacks(a_player, g_cinderEdgeAV, cur + a_stacks, DUNMER_MAX_STACKS, "Cinder-Edge", "external API");
         return true;
+    }
+
+    // Subsequent offensive magic and bashes sear Ash-Brand independently of the stack-gain debounce, skipping the igniting cast itself
+    void TryAnySourceAshBrandSear(const Internal::AnySourceContext& a_ctx)
+    {
+        if (g_castingOwnSpell || g_ashBrandTier <= 0 || !Hub::HasPerk(a_ctx.player, g_forms.perk)) return;
+        if (!a_ctx.magic && !a_ctx.bashed) return;
+
+        if (a_ctx.magic) {
+            if (g_carryMagic && ((a_ctx.magicItem && Hub::MagicMatchesHitSource(g_carryMagic, a_ctx.magicItem)) ||
+                                 (a_ctx.effect && Hub::MagicProducesEffect(g_carryMagic, a_ctx.effect)))) {
+                return;
+            }
+            // Skip synchronous touch or self-area impacts from the exact cast that just ignited Ash-Brand
+            if (g_ashBrandIgnitedAt != std::chrono::steady_clock::time_point{}) {
+                const float sinceIgnite =
+                    std::chrono::duration<float>(std::chrono::steady_clock::now() - g_ashBrandIgnitedAt).count();
+                if (sinceIgnite >= 0.0f && sinceIgnite < 0.05f) {
+                    return;
+                }
+            }
+        }
+
+        const auto now = std::chrono::steady_clock::now();
+        if (g_lastMagicSearAt != std::chrono::steady_clock::time_point{}) {
+            const float sinceSear = std::chrono::duration<float>(now - g_lastMagicSearAt).count();
+            if (sinceSear >= 0.0f && sinceSear < CINDER_DEDUP_GAP) {
+                return;
+            }
+        }
+        g_lastMagicSearAt = now;
+        TryAshBrandHit(a_ctx.player, a_ctx.victim);
+    }
+
+    // Weapon hits sear and build through OnHitDealt; offensive magic and bashes add a stack here unless a Fire or Illusion cast already counted
+    bool OnAnySource(const Internal::AnySourceContext& a_ctx)
+    {
+        if (g_castingOwnSpell || !Hub::HasPerk(a_ctx.player, g_forms.perk)) return false;
+        if (!a_ctx.magic && !a_ctx.bashed) return false;
+
+        if (a_ctx.magic) {
+            if (a_ctx.magicItem && IsFireOrIllusionCast(a_ctx.magicItem)) return false;
+            if (IsFireOrIllusionEffect(a_ctx.effect)) return false;
+        }
+        const auto before = Hub::GetStacks(a_ctx.player, g_cinderEdgeAV);
+        if (before >= DUNMER_MAX_STACKS) return false;
+        BuildCinderEdge(a_ctx.player, a_ctx.magic ? "any-source offensive magic" : "any-source bash");
+        return Hub::GetStacks(a_ctx.player, g_cinderEdgeAV) > before;
     }
 }

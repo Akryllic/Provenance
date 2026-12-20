@@ -16,6 +16,7 @@ namespace
     bool g_casterHookInstalled{ false };
     std::int32_t g_dodgeAttachTries{ 0 };
     std::int32_t g_animTagLogRemaining{ 0 };
+    std::uint64_t g_anySourceGen{ 0 };
     RE::BSFixedString g_tagGraphDeleting{};
     RE::BSFixedString g_tagDodgeStart{};
 
@@ -39,8 +40,68 @@ namespace
 
     [[nodiscard]] bool IsBowWeapon(RE::TESObjectWEAP* a_weapon)
     {
+        if (!a_weapon) return false;
+        if (a_weapon->IsBow() || a_weapon->IsCrossbow()) return true;
         auto* kw = Hub::WeapTypeBow();
-        return a_weapon && kw && a_weapon->HasKeyword(kw);
+        return kw && a_weapon->HasKeyword(kw);
+    }
+
+    // Any Source gains reach every race after its own handler has run, behind one shared quarter-second gap.
+    // A normal gain or spend on the same event already started that gap, which is what keeps a discharge from re-adding a stack.
+    void DispatchAnySource(const Hub::AnySourceContext& a_ctx)
+    {
+        // Dunmer Ash-Brand sears on subsequent casts run outside the stack-gain gap so a close-range Fire cast that just built a stack still sears
+        Racials::Dunmer::TryAnySourceAshBrandSear(a_ctx);
+
+        if (!Hub::AnySourceGainReady()) {
+            return;
+        }
+        bool acted = false;
+        acted = Racials::Nord::OnAnySource(a_ctx) || acted;
+        acted = Racials::Argonian::OnAnySource(a_ctx) || acted;
+        acted = Racials::Altmer::OnAnySource(a_ctx) || acted;
+        acted = Racials::Dunmer::OnAnySource(a_ctx) || acted;
+        acted = Racials::Imperial::OnAnySource(a_ctx) || acted;
+        acted = Racials::Khajiit::OnAnySource(a_ctx) || acted;
+        acted = Racials::Breton::OnAnySource(a_ctx) || acted;
+        acted = Racials::Orsimer::OnAnySource(a_ctx) || acted;
+        acted = Racials::Redguard::OnAnySource(a_ctx) || acted;
+        acted = Racials::Bosmer::OnAnySource(a_ctx) || acted;
+        if (acted) {
+            Hub::NoteMomentumChange();
+        }
+    }
+
+    // Weapon swings and bashes count as attacks, staves and hostile spells count as magic, and our own procs never count
+    void OfferHitToAnySource(const Hub::HitContext& a_hit)
+    {
+        Hub::AnySourceContext any;
+        any.player = a_hit.aggressor;
+        any.victim = a_hit.victim;
+        any.bashed = a_hit.bashed;
+        any.bowHit = a_hit.bowHit;
+        any.meleeWeaponHit = a_hit.meleeWeaponHit;
+        any.powerAttack = a_hit.powerAttack;
+
+        if (a_hit.weapon && a_hit.weapon->IsStaff() && !a_hit.bashed) {
+            // A healing or buff staff on an ally is not an attack
+            auto* enchantment = a_hit.weapon->formEnchanting;
+            if (!enchantment || !enchantment->IsHostile()) {
+                return;
+            }
+            any.magic = true;
+            any.magicItem = enchantment;
+        } else if (a_hit.weapon || a_hit.bashed) {
+            any.weapon = a_hit.weapon;
+        } else {
+            auto* magic = a_hit.source ? a_hit.source->As<RE::MagicItem>() : nullptr;
+            if (!magic || !magic->IsHostile() || Hub::IsOwnForm(magic)) {
+                return;
+            }
+            any.magic = true;
+            any.magicItem = magic;
+        }
+        DispatchAnySource(any);
     }
 
     // Only the hit log uses this, to show what kind of form a hit's source is
@@ -302,6 +363,9 @@ namespace
                     Racials::Orsimer::OnHitDealt(hit);
                     Racials::Redguard::OnHitDealt(hit);
                     Racials::Bosmer::OnHitDealt(hit);
+                    if (hit.liveVictim && Hub::AnySourceMode()) {
+                        OfferHitToAnySource(hit);
+                    }
                 } else {
                     Racials::Nord::OnHitDealt(hit);
                     Racials::Orsimer::OnHitDealt(hit);
@@ -530,6 +594,29 @@ namespace
             Racials::Khajiit::OnMagicEffectApply(apply);
             Racials::Breton::OnMagicEffectApply(apply);
 
+            // Shouts, cloaks, area spells and touch spells all land here, so this is where Any Source sees offensive magic.
+            // The gain runs as a game task, so its casts, dispels and kills never happen inside this dispatch and every hit event of the same swing is handled first.
+            if (Hub::AnySourceMode() && casterIsPlayer && apply.liveVictim && effect->IsHostile() &&
+                !Hub::IsOwnForm(effect)) {
+                if (auto* tasks = SKSE::GetTaskInterface()) {
+                    const auto sessionGen = g_anySourceGen;
+                    const auto casterHandle = caster->GetHandle();
+                    const auto targetHandle = target->GetHandle();
+                    tasks->AddTask([sessionGen, casterHandle, targetHandle, effect]() {
+                        if (sessionGen != g_anySourceGen || !Hub::IsReady() || !Hub::AnySourceMode()) return;
+                        auto casterRef = casterHandle.get();
+                        auto targetRef = targetHandle.get();
+                        if (!casterRef || !targetRef || casterRef.get() != Hub::Player() || targetRef->IsDead()) return;
+                        Hub::AnySourceContext any;
+                        any.player = casterRef.get();
+                        any.victim = targetRef.get();
+                        any.effect = effect;
+                        any.magic = true;
+                        DispatchAnySource(any);
+                    });
+                }
+            }
+
             return RE::BSEventNotifyControl::kContinue;
         }
     };
@@ -572,8 +659,14 @@ namespace Racials::Sinks
         logger::info("Racials: event sinks and CheckCast vtable hook registered (combat, hit, equip, death, spell cast, magic apply, active effect, menu).");
     }
 
+    void OnPreLoadGame()
+    {
+        ++g_anySourceGen;
+    }
+
     void OnGameLoaded()
     {
+        ++g_anySourceGen;
         // The load rebuilds the player's graph, so the sink is gone and the flag that says otherwise is stale (ersh1/Precision/src/main.cpp:25-30)
         g_dodgeSinkAttached = false;
         g_dodgeAttachTries = 0;

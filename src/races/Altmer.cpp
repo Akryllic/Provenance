@@ -353,7 +353,7 @@ namespace Racials::Altmer
         const auto stacks = Hub::GetStacks(a_player, g_resonanceAV);
         if (stacks > 0) {
             Hub::SetStacks(a_player, g_resonanceAV, stacks - 1, ALTMER_MAX_STACKS, "Aetherial Resonance",
-                           "cooling out of combat");
+                           "cooling out of combat", false);
         }
     }
 
@@ -362,7 +362,7 @@ namespace Racials::Altmer
         if (a_actor == Hub::Player()) {
             g_latchedDualCastSpell = nullptr;
         }
-        Hub::SetStacks(a_actor, g_resonanceAV, 0, ALTMER_MAX_STACKS, "Aetherial Resonance", "left combat");
+        Hub::SetStacks(a_actor, g_resonanceAV, 0, ALTMER_MAX_STACKS, "Aetherial Resonance", "left combat", false);
     }
 
     void OnHitDealt(const Internal::HitContext& a_hit)
@@ -497,5 +497,25 @@ namespace Racials::Altmer
         Hub::SetStacks(a_player, g_resonanceAV, cur + a_stacks, ALTMER_MAX_STACKS, "Aetherial Resonance",
                        "external API");
         return true;
+    }
+
+    // Weapon hits, bashes and school-less magic such as shouts add a stack; school spells, scrolls and staves already built theirs when cast
+    bool OnAnySource(const Internal::AnySourceContext& a_ctx)
+    {
+        if (g_castingOwnSpell || g_resonanceAV == RE::ActorValue::kNone || !Hub::HasPerk(a_ctx.player, g_forms.perk)) {
+            return false;
+        }
+        if (a_ctx.magic) {
+            if (g_convergedMagic && ((a_ctx.magicItem && Hub::MagicMatchesHitSource(g_convergedMagic, a_ctx.magicItem)) ||
+                                     (a_ctx.effect && Hub::MagicProducesEffect(g_convergedMagic, a_ctx.effect)))) {
+                return false;
+            }
+            if (a_ctx.magicItem && IsResonanceCast(a_ctx.magicItem)) return false;
+            if (a_ctx.effect && IsMagicSchool(a_ctx.effect->data.associatedSkill)) return false;
+        }
+        const auto before = Hub::GetStacks(a_ctx.player, g_resonanceAV);
+        if (before >= ALTMER_MAX_STACKS) return false;
+        BuildResonance(a_ctx.player, a_ctx.magic ? "any-source offensive magic" : "any-source hit");
+        return Hub::GetStacks(a_ctx.player, g_resonanceAV) > before;
     }
 }

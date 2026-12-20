@@ -53,6 +53,10 @@ namespace
     void DeferPounceSpend(RE::Actor* a_actor)
     {
         if (!a_actor) return;
+        // Stamp the shared debounce now so an Any Source task from an enchanted weapon on this swing cannot gain before the spend runs
+        if (a_actor == Hub::Player()) {
+            Hub::NoteMomentumChange();
+        }
         const auto handle = a_actor->GetHandle();
         const auto gen = g_sessionGen;
         if (const auto* tasks = SKSE::GetTaskInterface()) {
@@ -73,6 +77,24 @@ namespace
             Hub::SetStacks(a_actor, g_stacksAV, cur - 1, BOSMER_MAX_STACKS, "Green Pact",
                            "Hunter's Pounce on marked prey");
         }
+    }
+
+    // Brands or refreshes Mark of the Horn and returns whether the target already carried it
+    bool ApplyMark(RE::Actor* a_bosmer, RE::Actor* a_victim)
+    {
+        const bool wasMarked = g_forms.markSpell && Hub::HasActiveEffectFrom(a_victim, g_forms.markSpell);
+        if (!g_forms.markSpell) return wasMarked;
+
+        {
+            OwnCastGuard guard;
+            Hub::CastOn(g_forms.markSpell, a_bosmer, a_victim);
+        }
+        g_markedTarget = a_victim->GetHandle();
+        TargetOverlay::Track(a_victim, TargetOverlay::Kind::kBosmerMark, g_forms.markSpell, 6.0f);
+        Vfx::PlayBosmerMark(a_victim);
+        Hub::MarkHudDirty();
+        logger::debug("power: Mark of the Horn {} on {}", wasMarked ? "refreshed" : "branded", Hub::Who(a_victim));
+        return wasMarked;
     }
 }
 
@@ -123,7 +145,7 @@ namespace Racials::Bosmer
         const auto stacks = Hub::GetStacks(a_player, g_stacksAV);
         if (stacks > 0) {
             Hub::SetStacks(a_player, g_stacksAV, stacks - 1, BOSMER_MAX_STACKS, "Green Pact",
-                           "cooling out of combat");
+                           "cooling out of combat", false);
         }
     }
 
@@ -132,7 +154,7 @@ namespace Racials::Bosmer
         if (a_actor == Hub::Player()) {
             g_markedTarget.reset();
         }
-        Hub::SetStacks(a_actor, g_stacksAV, 0, BOSMER_MAX_STACKS, "Green Pact", "left combat");
+        Hub::SetStacks(a_actor, g_stacksAV, 0, BOSMER_MAX_STACKS, "Green Pact", "left combat", false);
     }
 
     void OnHitDealt(const Internal::HitContext& a_hit)
@@ -142,20 +164,10 @@ namespace Racials::Bosmer
 
         if (a_hit.bowHit) {
             const auto stacksBefore = Hub::GetStacks(a_hit.aggressor, g_stacksAV);
-            const bool wasMarked = g_forms.markSpell && Hub::HasActiveEffectFrom(a_hit.victim, g_forms.markSpell);
-
-            if (g_forms.markSpell) {
-                OwnCastGuard guard;
-                Hub::CastOn(g_forms.markSpell, a_hit.aggressor, a_hit.victim);
-                g_markedTarget = a_hit.victim->GetHandle();
-                TargetOverlay::Track(a_hit.victim, TargetOverlay::Kind::kBosmerMark, g_forms.markSpell, 6.0f);
-                Vfx::PlayBosmerMark(a_hit.victim);
-                Hub::MarkHudDirty();
-                logger::debug("power: Mark of the Horn {} on {}", wasMarked ? "refreshed" : "branded",
-                              Hub::Who(a_hit.victim));
-            }
+            const bool wasMarked = ApplyMark(a_hit.aggressor, a_hit.victim);
 
             if (stacksBefore >= BOSMER_MAX_STACKS && wasMarked) {
+                Hub::NoteMomentumChange();
                 if (g_forms.pactStaminaSpell) {
                     OwnCastGuard guard;
                     Hub::CastOn(g_forms.pactStaminaSpell, a_hit.aggressor, a_hit.aggressor);
@@ -176,7 +188,8 @@ namespace Racials::Bosmer
             if (isMarked) {
                 Vfx::PlayBosmerPounce(a_hit.victim);
                 DeferPounceSpend(a_hit.aggressor);
-            } else {
+            } else if (!Hub::AnySourceMode()) {
+                // Any Source lets an unmarked strike mark and build instead of breaking the hunt
                 Hub::SetStacks(a_hit.aggressor, g_stacksAV, 0, BOSMER_MAX_STACKS, "Green Pact",
                                "melee hit on unmarked target");
             }
@@ -253,6 +266,27 @@ namespace Racials::Bosmer
         if (g_stacksAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
         const auto cur = Hub::GetStacks(a_player, g_stacksAV);
         Hub::SetStacks(a_player, g_stacksAV, cur + a_stacks, BOSMER_MAX_STACKS, "Green Pact", "external API");
+        return true;
+    }
+
+    // Bow hits mark and build in OnHitDealt; any other hostile hit or offensive spell marks the target and adds a stack.
+    // A melee strike on marked prey with stacks already spent one on Hunter's Pounce, so it adds nothing back.
+    bool OnAnySource(const Internal::AnySourceContext& a_ctx)
+    {
+        if (g_castingOwnSpell || g_stacksAV == RE::ActorValue::kNone || !Hub::HasPerk(a_ctx.player, g_forms.perk)) {
+            return false;
+        }
+        if (a_ctx.bowHit && !a_ctx.bashed) return false;
+
+        const auto stacks = Hub::GetStacks(a_ctx.player, g_stacksAV);
+        const bool marked = g_forms.markSpell && Hub::HasActiveEffectFrom(a_ctx.victim, g_forms.markSpell);
+        if (a_ctx.meleeWeaponHit && !a_ctx.bashed && marked && stacks > 0) return false;
+
+        ApplyMark(a_ctx.player, a_ctx.victim);
+        if (stacks < BOSMER_MAX_STACKS) {
+            Hub::BumpStacks(a_ctx.player, g_stacksAV, BOSMER_MAX_STACKS, "Green Pact",
+                            a_ctx.magic ? "any-source offensive magic" : "any-source hit");
+        }
         return true;
     }
 }

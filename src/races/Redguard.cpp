@@ -53,10 +53,12 @@ namespace
         ~OwnCastGuard() { g_castingOwnSpell = prev; }
     };
 
-    // Right hand holds a one-handed sword, paired with another sword, a dagger, or an empty off-hand
+    // Mode 0: right hand holds a one-handed sword, paired with another sword, a dagger, or an empty off-hand.
+    // Any Weapon and Any Source keep every loadout in stance, including two-handers, shields, bows, spells and bare fists.
     [[nodiscard]] bool IsRedguardStance(RE::Actor* a_actor)
     {
         if (!a_actor) return false;
+        if (Hub::AnyWeaponMode()) return true;
 
         auto* right = a_actor->GetEquippedObject(false);
         auto* rightWeap = right ? right->As<RE::TESObjectWEAP>() : nullptr;
@@ -70,9 +72,12 @@ namespace
                (leftWeap->IsOneHandedSword() || leftWeap->IsOneHandedDagger() || leftWeap->IsHandToHandMelee());
     }
 
+    // Mode 0 steps on swords and daggers, Any Weapon and Any Source on every weapon except a staff
     [[nodiscard]] bool IsBladeWeapon(const RE::TESObjectWEAP* a_weapon)
     {
-        return a_weapon && (a_weapon->IsOneHandedSword() || a_weapon->IsOneHandedDagger());
+        if (!a_weapon) return false;
+        if (Hub::AnyWeaponMode()) return !a_weapon->IsStaff();
+        return a_weapon->IsOneHandedSword() || a_weapon->IsOneHandedDagger();
     }
 
     // Passing nullptr checks any active spell cast (Styyx1/ValorPerks/include/UpdateManager.h:60)
@@ -154,6 +159,9 @@ namespace
         const std::int32_t target = std::max(1, g_shehai.hits.load());
         g_shehaiCount = prior + a_steps;
         g_shehaiLast = a_now;
+        if (a_actor == Hub::Player()) {
+            Hub::NoteMomentumChange();
+        }
 
         logger::debug("shehai: {} -> {} of {}, {}", prior, g_shehaiCount, target, a_why);
 
@@ -385,6 +393,21 @@ namespace Racials::Redguard
             return true;
         }
         AdvanceShehai(a_player, a_stacks, std::chrono::steady_clock::now(), "external API");
+        return true;
+    }
+
+    // Weapon hits step through OnHitDealt; this adds a step for offensive magic, bashes and anything else that landed
+    bool OnAnySource(const Internal::AnySourceContext& a_ctx)
+    {
+        if (g_castingOwnSpell || !g_forms.shehaiSpell || !Hub::HasPerk(a_ctx.player, g_forms.perk)) return false;
+        if (Hub::HasActiveEffectFrom(a_ctx.player, g_forms.shehaiSpell)) return false;
+        const auto now = std::chrono::steady_clock::now();
+        // The off hand of a dual-wield swing was already dropped by OnHitDealt's strike gap, so it must not step here either
+        if (!a_ctx.magic && g_lastHitAt != std::chrono::steady_clock::time_point{}) {
+            const float since = std::chrono::duration<float>(now - g_lastHitAt).count();
+            if (since >= 0.0f && since < g_shehai.gap.load()) return false;
+        }
+        AdvanceShehai(a_ctx.player, 1, now, a_ctx.magic ? "any-source offensive magic" : "any-source hit");
         return true;
     }
 }

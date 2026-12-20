@@ -395,7 +395,7 @@ namespace Racials::Internal
 
     // Every stack change goes through here, so the log always shows who, which counter, and why
     void SetStacks(RE::Actor* a_actor, RE::ActorValue a_av, std::int32_t a_value, std::int32_t a_max,
-                   const char* a_counter, const char* a_why)
+                   const char* a_counter, const char* a_why, bool a_noteMomentum)
     {
         if (!a_actor) return;
         if (!g_avgInstalled || a_av == RE::ActorValue::kNone) {
@@ -410,6 +410,9 @@ namespace Racials::Internal
                 g_outOfCombatFor = 0.0f;
                 g_decayAccum = 0.0f;
                 MarkHudDirty();
+                if (a_noteMomentum) {
+                    NoteMomentumChange();
+                }
             }
             logger::debug("stack: {} {} already {}, {}", Who(a_actor), a_counter, after, a_why);
             return;
@@ -425,6 +428,9 @@ namespace Racials::Internal
         }
         if (a_actor == Player()) {
             MarkHudDirty();
+            if (a_noteMomentum) {
+                NoteMomentumChange();
+            }
             if (after > before) {
                 g_outOfCombatFor = 0.0f;
                 g_decayAccum = 0.0f;
@@ -512,6 +518,7 @@ namespace Racials
             Hub::Resolve<RE::SpellItem>("Apo_Prov_Core_PlayerStatsAb", 0x809, Hub::AB_PLUGIN);
         g_tkDodgeInstalled = GetModuleHandleA("TK_Dodge_RE.dll") != nullptr;
         logger::info("Racials: TK Dodge RE {}.", g_tkDodgeInstalled ? "detected" : "not found, native fallback active");
+        Hub::ResolveOwnFile();
         Hub::ReconcileSurvivalCarryWeight();
         Hub::ReconcilePlayerBaseOffsets(g_sharedForms.playerStatsAb, true);
 
@@ -585,6 +592,7 @@ namespace Racials
         Hub::ResetApiState(true);
         Hud::Clear();
         TargetOverlay::Clear();
+        Sinks::OnPreLoadGame();
         Dunmer::OnPreLoadGame();
     }
 
@@ -609,6 +617,7 @@ namespace Racials
         g_playerFlagsDirty = true;
         g_playerEffectsChanged.store(false, std::memory_order_release);
         Hub::ResetApiState(false);
+        Hub::ResetMomentumGate();
         Hud::Clear();
         TargetOverlay::Clear();
 

@@ -276,7 +276,7 @@ namespace Racials::Argonian
         const auto stacks = Hub::GetStacks(a_player, g_histSapAV);
         if (stacks > 0) {
             Hub::SetStacks(a_player, g_histSapAV, stacks - 1, ARGONIAN_MAX_STACKS, "Hist-Sap Surge",
-                           "cooling out of combat");
+                           "cooling out of combat", false);
             if (stacks - 1 < ARGONIAN_MAX_STACKS) {
                 g_armedSpell = nullptr;
             }
@@ -288,7 +288,7 @@ namespace Racials::Argonian
         if (a_actor == Hub::Player()) {
             g_armedSpell = nullptr;
         }
-        Hub::SetStacks(a_actor, g_histSapAV, 0, ARGONIAN_MAX_STACKS, "Hist-Sap Surge", "left combat");
+        Hub::SetStacks(a_actor, g_histSapAV, 0, ARGONIAN_MAX_STACKS, "Hist-Sap Surge", "left combat", false);
     }
 
     void OnHitDealt(const Internal::HitContext& a_hit)
@@ -430,5 +430,27 @@ namespace Racials::Argonian
         const auto cur = Hub::GetStacks(a_player, g_histSapAV);
         Hub::SetStacks(a_player, g_histSapAV, cur + a_stacks, ARGONIAN_MAX_STACKS, "Hist-Sap Surge", "external API");
         return true;
+    }
+
+    // Corrosive Venom spends first in OnHitDealt and OnMagicEffectApply, so at four stacks this adds nothing
+    bool OnAnySource(const Internal::AnySourceContext& a_ctx)
+    {
+        if (g_castingOwnSpell || g_histSapAV == RE::ActorValue::kNone || !Hub::HasPerk(a_ctx.player, g_forms.perk)) {
+            return false;
+        }
+        if (a_ctx.magic) {
+            // Restoration, Poison and Disease casts already built their stack when cast
+            const auto* spell = a_ctx.magicItem ? a_ctx.magicItem->As<RE::SpellItem>() : nullptr;
+            if (spell && IsHistSapSpell(spell)) return false;
+            if (a_ctx.effect && (a_ctx.effect->data.associatedSkill == RE::ActorValue::kRestoration ||
+                                 a_ctx.effect->data.resistVariable == RE::ActorValue::kPoisonResist ||
+                                 a_ctx.effect->data.resistVariable == RE::ActorValue::kResistDisease)) {
+                return false;
+            }
+        }
+        const auto before = Hub::GetStacks(a_ctx.player, g_histSapAV);
+        if (before >= ARGONIAN_MAX_STACKS) return false;
+        BuildHistSap(a_ctx.player, a_ctx.magic ? "any-source offensive magic" : "any-source hit");
+        return Hub::GetStacks(a_ctx.player, g_histSapAV) > before;
     }
 }

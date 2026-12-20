@@ -108,16 +108,20 @@ namespace
         return fresh;
     }
 
+    // Mode 0 builds on unarmed, daggers and one-handed weapons; Any Weapon and Any Source on every weapon except a staff
     [[nodiscard]] bool IsKhajiitWeapon(const RE::TESObjectWEAP* a_weapon)
     {
         if (!a_weapon) return false;
+        if (Hub::AnyWeaponMode()) return !a_weapon->IsStaff();
         return a_weapon->IsHandToHandMelee() || a_weapon->IsOneHandedDagger() || a_weapon->IsOneHandedSword() ||
                a_weapon->IsOneHandedAxe() || a_weapon->IsOneHandedMace();
     }
 
+    // Mode 0 bleeds from claws and daggers; Any Weapon and Any Source from every weapon except a staff
     [[nodiscard]] bool IsClawOrDagger(const RE::TESObjectWEAP* a_weapon)
     {
         if (!a_weapon) return false;
+        if (Hub::AnyWeaponMode()) return !a_weapon->IsStaff();
         return a_weapon->IsHandToHandMelee() || a_weapon->IsOneHandedDagger();
     }
 
@@ -177,6 +181,20 @@ namespace
         if (g_lunarAV == RE::ActorValue::kNone || a_delta <= 0) return;
         const auto current = Hub::GetStacks(a_khajiit, g_lunarAV);
         Hub::SetStacks(a_khajiit, g_lunarAV, current + a_delta, KHAJIIT_MAX_STACKS, "Lunar Rhythm", a_why);
+    }
+
+    // Dispel the old bleed first so only one Khajiit bleed ticks per target
+    void ApplyBleed(RE::Actor* a_khajiit, RE::Actor* a_victim)
+    {
+        if (!g_forms.bleedSpell) return;
+        Hub::DispelEffectsFrom(a_victim, g_forms.bleedSpell);
+        {
+            OwnCastGuard guard;
+            Hub::CastOn(g_forms.bleedSpell, a_khajiit, a_victim);
+        }
+        TargetOverlay::Track(a_victim, TargetOverlay::Kind::kKhajiitBleed, nullptr, 5.0f);
+        Vfx::PlayKhajiitBleed(a_victim);
+        logger::debug("power: Khajiit Bleed applied to {}", Hub::Who(a_victim));
     }
 
     bool TriggerPounce(RE::Actor* a_khajiit, RE::Actor* a_victim, std::chrono::steady_clock::time_point a_now)
@@ -323,7 +341,7 @@ namespace Racials::Khajiit
         const auto stacks = Hub::GetStacks(a_player, g_lunarAV);
         if (stacks > 0) {
             Hub::SetStacks(a_player, g_lunarAV, stacks - 1, KHAJIIT_MAX_STACKS, "Lunar Rhythm",
-                           "cooling out of combat");
+                           "cooling out of combat", false);
         }
     }
 
@@ -333,7 +351,7 @@ namespace Racials::Khajiit
             g_lastDodgeAt = {};
             g_reachedMaxAt = {};
         }
-        Hub::SetStacks(a_actor, g_lunarAV, 0, KHAJIIT_MAX_STACKS, "Lunar Rhythm", "left combat");
+        Hub::SetStacks(a_actor, g_lunarAV, 0, KHAJIIT_MAX_STACKS, "Lunar Rhythm", "left combat", false);
     }
 
     void OnPlayerDodge(RE::Actor* a_player)
@@ -380,6 +398,9 @@ namespace Racials::Khajiit
 
         const bool sprintStrike = !Hub::IsTkDodgeInstalled() && IsSprintStrike(a_hit.aggressor);
         const auto victimId = a_hit.victim->GetFormID();
+        // Any Weapon and Any Source let a ranged shot finish a bleeding target the way a power attack does
+        const bool rangedFinisher =
+            (a_hit.bowHit || a_hit.weapon->IsBow() || a_hit.weapon->IsCrossbow()) && Hub::AnyWeaponMode();
 
         // One-shot kills can fire TESDeathEvent before TESHitEvent, so catch fresh kills here without counting corpses
         if (!a_hit.liveVictim) {
@@ -392,14 +413,15 @@ namespace Racials::Khajiit
                 return;
             }
             if (IsKhajiitWeapon(a_hit.weapon) && g_lunarAV != RE::ActorValue::kNone &&
-                (a_hit.powerAttack || RollStrikeWindowOpen(now) || sprintStrike) &&
+                (a_hit.powerAttack || RollStrikeWindowOpen(now) || sprintStrike || rangedFinisher) &&
                 Hub::GetStacks(a_hit.aggressor, g_lunarAV) >= KHAJIIT_MAX_STACKS && IsTargetBleeding(a_hit.victim)) {
                 const bool afterMax = g_reachedMaxAt == std::chrono::steady_clock::time_point{} ||
                                       std::chrono::duration<float>(now - g_reachedMaxAt).count() >= KHAJIIT_SWING_GAP;
                 if (afterMax) {
                     UnleashArteryRend(a_hit.aggressor, a_hit.victim,
                                       a_hit.powerAttack ? "lethal power attack"
-                                                        : (sprintStrike ? "lethal sprint-strike" : "lethal roll-strike"),
+                                                        : (sprintStrike ? "lethal sprint-strike"
+                                                                        : (rangedFinisher ? "lethal ranged shot" : "lethal roll-strike")),
                                       true);
                 }
             }
@@ -425,7 +447,8 @@ namespace Racials::Khajiit
         if (khajiitWeapon && g_lunarAV != RE::ActorValue::kNone) {
             const auto stacks = Hub::GetStacks(a_hit.aggressor, g_lunarAV);
             const bool isRollStrike = RollStrikeWindowOpen(now) || sprintStrike;
-            if ((a_hit.powerAttack || isRollStrike) && stacks >= KHAJIIT_MAX_STACKS && IsTargetBleeding(a_hit.victim)) {
+            if ((a_hit.powerAttack || isRollStrike || rangedFinisher) && stacks >= KHAJIIT_MAX_STACKS &&
+                IsTargetBleeding(a_hit.victim)) {
                 bool deferred = false;
                 if (g_reachedMaxAt != std::chrono::steady_clock::time_point{}) {
                     const float sinceMax = std::chrono::duration<float>(now - g_reachedMaxAt).count();
@@ -437,23 +460,18 @@ namespace Racials::Khajiit
                 if (!deferred) {
                     UnleashArteryRend(a_hit.aggressor, a_hit.victim,
                                       a_hit.powerAttack ? "power attack"
-                                                        : (sprintStrike ? "sprint-strike" : "roll-strike"),
+                                                        : (sprintStrike ? "sprint-strike"
+                                                                        : (rangedFinisher ? "ranged shot" : "roll-strike")),
                                       false);
                     return;
                 }
             }
         }
 
-        // Dispel the old bleed first so only one Khajiit bleed ticks per target
-        if (clawOrDagger && !a_hit.blocked && g_forms.bleedSpell) {
-            Hub::DispelEffectsFrom(a_hit.victim, g_forms.bleedSpell);
-            {
-                OwnCastGuard guard;
-                Hub::CastOn(g_forms.bleedSpell, a_hit.aggressor, a_hit.victim);
-            }
-            TargetOverlay::Track(a_hit.victim, TargetOverlay::Kind::kKhajiitBleed, nullptr, 5.0f);
-            Vfx::PlayKhajiitBleed(a_hit.victim);
-            logger::debug("power: Khajiit Bleed applied to {}", Hub::Who(a_hit.victim));
+        if (clawOrDagger && !a_hit.blocked) {
+            ApplyBleed(a_hit.aggressor, a_hit.victim);
+            // Stamp the shared debounce so an enchantment or poison on this same light swing cannot trigger Artery Rend as a spell hit
+            Hub::NoteMomentumChange();
         }
 
         if (!triggeredPounce && khajiitWeapon && g_lunarAV != RE::ActorValue::kNone) {
@@ -613,6 +631,37 @@ namespace Racials::Khajiit
         if (g_lunarAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
         const auto cur = Hub::GetStacks(a_player, g_lunarAV);
         Hub::SetStacks(a_player, g_lunarAV, cur + a_stacks, KHAJIIT_MAX_STACKS, "Lunar Rhythm", "external API");
+        return true;
+    }
+
+    // Weapon hits go through OnHitDealt; offensive magic bleeds the target or spends Artery Rend at five stacks, and bashes add a stack
+    bool OnAnySource(const Internal::AnySourceContext& a_ctx)
+    {
+        if (g_castingOwnSpell || g_lunarAV == RE::ActorValue::kNone || !Hub::HasPerk(a_ctx.player, g_forms.perk)) {
+            return false;
+        }
+        if (!a_ctx.magic && !a_ctx.bashed) return false;
+
+        const auto now = std::chrono::steady_clock::now();
+        const auto stacks = Hub::GetStacks(a_ctx.player, g_lunarAV);
+        bool acted = false;
+        if (a_ctx.magic) {
+            const bool afterMax = g_reachedMaxAt == std::chrono::steady_clock::time_point{} ||
+                                  std::chrono::duration<float>(now - g_reachedMaxAt).count() >= KHAJIIT_SWING_GAP;
+            if (stacks >= KHAJIIT_MAX_STACKS && afterMax && IsTargetBleeding(a_ctx.victim)) {
+                g_arteryHits.erase(a_ctx.victim->GetFormID());
+                UnleashArteryRend(a_ctx.player, a_ctx.victim, "offensive spell", false);
+                return true;
+            }
+            ApplyBleed(a_ctx.player, a_ctx.victim);
+            acted = true;
+        }
+
+        if (stacks >= KHAJIIT_MAX_STACKS) return acted;
+        if (stacks + 1 >= KHAJIIT_MAX_STACKS) {
+            g_reachedMaxAt = now;
+        }
+        AddStacks(a_ctx.player, 1, a_ctx.magic ? "any-source offensive magic" : "any-source bash");
         return true;
     }
 }

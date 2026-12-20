@@ -298,7 +298,8 @@ namespace MenuDetail
                         "Veloth's Pyre: once per fight when hostile combat damage drops you to or below threshold, "
                         "consumes 0 to 3 Cinder-Edge stacks to erupt in a 13 to 19 ft volcanic shockwave that shoves "
                         "and staggers foes, inflicts Onryo Dread and 3 to 6s terror, burns for 10 to 17.5 Fire/s over 5s, "
-                        "grants +40% Fire Resistance for 20s, and ignites matching Ash-Brand on a right-hand blade.",
+                        "grants +40% Fire Resistance for 20s, and ignites matching Ash-Brand on a right-hand blade "
+                        "(any weapon under Any Weapon or Any Source momentum).",
                         theme.textNote);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "ImperialRace") {

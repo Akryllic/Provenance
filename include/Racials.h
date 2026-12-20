@@ -121,6 +121,9 @@ namespace Racials
     // Clears an active Green Pact broken-oath penalty when the player switches Green Pact mode to Off.
     void ClearBosmerOathPenalty();
 
+    // Re-applies loadout-driven state after the Momentum Mode changes; call on the game thread after the global is written.
+    void OnMomentumModeChanged();
+
     // Debug helpers that force a racial counter to test perk tiers without farming combat.
     void DebugSetOrcStacks(std::int32_t a_value);
     void DebugSetBosmerStacks(std::int32_t a_value);

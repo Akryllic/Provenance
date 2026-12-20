@@ -28,6 +28,7 @@ namespace MenuDetail
 
     inline constexpr std::string_view GLOBAL_RACIAL_NEGATIVES = "Apo_Prov_Core_RacialNegativesSetting";
     inline constexpr std::string_view GLOBAL_DRAWBACK_MASTERY = "Apo_Prov_Core_DrawbackMasterySetting";
+    inline constexpr std::string_view GLOBAL_MOMENTUM_MODE = "Apo_Prov_Core_MomentumModeSetting";
     inline constexpr std::string_view GLOBAL_THUUM_MELEE = "Apo_Prov_Nord_ThuumMeleeSetting";
     inline constexpr std::string_view GLOBAL_THUUM_POWER = "Apo_Prov_Nord_ThuumPowerSetting";
 
@@ -50,6 +51,10 @@ namespace MenuDetail
     inline constexpr float PYRE_HEALTH_SHIPPED = 20.0f;
     inline constexpr float THUUM_MELEE_SHIPPED = 0.0f;
     inline constexpr float THUUM_POWER_SHIPPED = 1.0f;
+
+    // 0 Signature Triggers, 1 Any Weapon, 2 Any Source
+    inline constexpr int MOMENTUM_MODE_MAX = 2;
+    inline constexpr float MOMENTUM_MODE_SHIPPED = 0.0f;
 
     // A switch kept in a global.
     // The game owns the global, so a page shows what the last card task read.
@@ -111,16 +116,19 @@ namespace MenuDetail
     {
         RE::TESGlobal* racialNegatives{ nullptr };
         RE::TESGlobal* drawbackMasteryGlobal{ nullptr };
+        RE::TESGlobal* momentumModeGlobal{ nullptr };
         RE::TESGlobal* thuumMelee{ nullptr };
         RE::TESGlobal* thuumPower{ nullptr };
 
         std::atomic<bool> drawbackMastery{ true };
+        std::atomic<std::int32_t> momentumMode{ 0 };
         std::atomic<float> pyreHealth{ PYRE_HEALTH_FALLBACK };
         std::atomic<float> thuumCooldown{ THUUM_CUT_FALLBACK };
         std::atomic<float> bloodthirst{ BLOODTHIRST_FALLBACK };
 
         SwitchView negativesView;
         SwitchView masteryView;
+        SwitchView momentumView;
         SwitchView meleeView;
         SwitchView powerView;
     };

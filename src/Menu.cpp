@@ -98,6 +98,13 @@ namespace Menu
         return s.drawbackMasteryGlobal ? (s.drawbackMasteryGlobal->value != 0.0f) : s.drawbackMastery.load();
     }
 
+    std::int32_t MomentumMode()
+    {
+        const auto& s = MenuDetail::State();
+        const float raw = s.momentumModeGlobal ? s.momentumModeGlobal->value : static_cast<float>(s.momentumMode.load());
+        return std::clamp(static_cast<std::int32_t>(raw + 0.5f), 0, MenuDetail::MOMENTUM_MODE_MAX);
+    }
+
     float PyreHealthThreshold()
     {
         // Stored as a percent for the slider and the console, used as a fraction
@@ -122,11 +129,14 @@ namespace Menu
 
         // Straight from the INI on every load, so an author's edit reaches an existing character
         s.drawbackMastery = Settings::GetSetting("DrawbackMastery", 1.0f) != 0.0f;
+        s.momentumMode = std::clamp(static_cast<std::int32_t>(Settings::GetSetting("MomentumMode", MenuDetail::MOMENTUM_MODE_SHIPPED) + 0.5f), 0,
+                                    MenuDetail::MOMENTUM_MODE_MAX);
         s.pyreHealth = Settings::GetSetting("PyreHealth", MenuDetail::PYRE_HEALTH_FALLBACK);
         s.thuumCooldown = Settings::GetSetting("ThuumCooldown", MenuDetail::THUUM_CUT_FALLBACK);
         s.bloodthirst = Settings::GetSetting("Bloodthirst", MenuDetail::BLOODTHIRST_FALLBACK);
-        logger::info("Menu: from the INI, DrawbackMastery {}, PyreHealth {}, ThuumCooldown {}, Bloodthirst {}.",
-                     s.drawbackMastery.load(), s.pyreHealth.load(), s.thuumCooldown.load(), s.bloodthirst.load());
+        logger::info("Menu: from the INI, DrawbackMastery {}, MomentumMode {}, PyreHealth {}, ThuumCooldown {}, Bloodthirst {}.",
+                     s.drawbackMastery.load(), s.momentumMode.load(), s.pyreHealth.load(), s.thuumCooldown.load(),
+                     s.bloodthirst.load());
 
         s.thuumMelee = RE::TESForm::LookupByEditorID<RE::TESGlobal>(MenuDetail::GLOBAL_THUUM_MELEE);
         s.thuumPower = RE::TESForm::LookupByEditorID<RE::TESGlobal>(MenuDetail::GLOBAL_THUUM_POWER);
@@ -142,6 +152,15 @@ namespace Menu
         } else {
             logger::warn("Menu: {} not found in {}, the mastery switch lives in the INI only.",
                          MenuDetail::GLOBAL_DRAWBACK_MASTERY, MenuDetail::AB_PLUGIN);
+        }
+
+        s.momentumModeGlobal = RE::TESForm::LookupByEditorID<RE::TESGlobal>(MenuDetail::GLOBAL_MOMENTUM_MODE);
+        if (s.momentumModeGlobal) {
+            logger::info("Menu: resolved {} -> {:08X}, current value {}", MenuDetail::GLOBAL_MOMENTUM_MODE,
+                         s.momentumModeGlobal->GetFormID(), s.momentumModeGlobal->value);
+        } else {
+            logger::warn("Menu: {} not found in {}, the Momentum Mode lives in the INI only and the record gates stay on Mode 0.",
+                         MenuDetail::GLOBAL_MOMENTUM_MODE, MenuDetail::AB_PLUGIN);
         }
 
         s.racialNegatives = RE::TESForm::LookupByEditorID<RE::TESGlobal>(MenuDetail::GLOBAL_RACIAL_NEGATIVES);
@@ -172,6 +191,7 @@ namespace Menu
             // Only the globals saved with the game need setting here, everything else is read from the INI on every load
             { s.racialNegatives, MenuDetail::GLOBAL_RACIAL_NEGATIVES, "RacialDrawbacks" },
             { s.drawbackMasteryGlobal, MenuDetail::GLOBAL_DRAWBACK_MASTERY, "DrawbackMastery" },
+            { s.momentumModeGlobal, MenuDetail::GLOBAL_MOMENTUM_MODE, "MomentumMode" },
             { s.thuumMelee, MenuDetail::GLOBAL_THUUM_MELEE, "ThuumMelee" },
             { s.thuumPower, MenuDetail::GLOBAL_THUUM_POWER, "ThuumPower" },
         };
@@ -188,6 +208,15 @@ namespace Menu
             }
             logger::info("Menu: {} {} -> {} from the INI", entry.editorID, entry.global->value, wanted);
             entry.global->value = wanted;
+        }
+
+        // Record conditions test the raw global, so a hand-typed 1.5 or 7 is snapped to a whole mode the DLL agrees with
+        if (s.momentumModeGlobal) {
+            const auto mode = static_cast<float>(Menu::MomentumMode());
+            if (s.momentumModeGlobal->value != mode) {
+                logger::info("Menu: {} {} snapped to {}", MenuDetail::GLOBAL_MOMENTUM_MODE, s.momentumModeGlobal->value, mode);
+                s.momentumModeGlobal->value = mode;
+            }
         }
     }
 

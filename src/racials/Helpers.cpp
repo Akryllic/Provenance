@@ -2,9 +2,11 @@
 #include "RacialsInternal.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <vector>
 
+#include "Menu.h"
 #include "Settings.h"
 
 namespace
@@ -12,6 +14,9 @@ namespace
     constexpr std::int16_t PLAYER_HEALTH_OFFSET = 40;
     constexpr std::int16_t PLAYER_MAGICKA_OFFSET = 10;
     constexpr std::int16_t PLAYER_STAMINA_OFFSET = 40;
+
+    const RE::TESFile* g_ownFile{ nullptr };
+    std::chrono::steady_clock::time_point g_lastMomentumChange{};
 
     // Stops at the first effect a_fn returns true for
     template <class Fn>
@@ -297,6 +302,58 @@ namespace Racials::Internal
             }
         }
         return false;
+    }
+
+    std::int32_t MomentumMode()
+    {
+        return Menu::MomentumMode();
+    }
+
+    bool AnyWeaponMode()
+    {
+        return MomentumMode() >= 1;
+    }
+
+    bool AnySourceMode()
+    {
+        return MomentumMode() >= 2;
+    }
+
+    void ResolveOwnFile()
+    {
+        g_ownFile = nullptr;
+        if (auto* data = RE::TESDataHandler::GetSingleton()) {
+            g_ownFile = data->LookupLoadedModByName(AB_PLUGIN);
+            if (!g_ownFile) {
+                g_ownFile = data->LookupLoadedLightModByName(AB_PLUGIN);
+            }
+        }
+        if (!g_ownFile) {
+            logger::warn("Racials: {} file not found, Any Source cannot tell our own procs apart.", AB_PLUGIN);
+        }
+    }
+
+    // GetFile(0) is the file that first defined the form, so a patch overriding our spell still counts as ours
+    bool IsOwnForm(const RE::TESForm* a_form)
+    {
+        return a_form && g_ownFile && a_form->GetFile(0) == g_ownFile;
+    }
+
+    void NoteMomentumChange() noexcept
+    {
+        g_lastMomentumChange = std::chrono::steady_clock::now();
+    }
+
+    bool AnySourceGainReady() noexcept
+    {
+        if (g_lastMomentumChange == std::chrono::steady_clock::time_point{}) return true;
+        const float since = std::chrono::duration<float>(std::chrono::steady_clock::now() - g_lastMomentumChange).count();
+        return since < 0.0f || since >= ANY_SOURCE_GAP;
+    }
+
+    void ResetMomentumGate() noexcept
+    {
+        g_lastMomentumChange = {};
     }
 
     bool MagicMatchesHitSource(const RE::MagicItem* a_magic, const RE::TESForm* a_source)

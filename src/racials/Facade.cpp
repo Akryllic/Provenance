@@ -90,6 +90,13 @@ namespace Racials
         Bosmer::ClearOathPenalty();
     }
 
+    void OnMomentumModeChanged()
+    {
+        // The Redguard stance decides the TK Dodge discount, and Mode 1 and 2 put every loadout in stance
+        Redguard::RefreshOnStateChange(Hub::Player());
+        Hub::MarkHudDirty();
+    }
+
     void DebugSetOrcStacks(std::int32_t a_value)
     {
         Orsimer::DebugSetStacks(a_value);

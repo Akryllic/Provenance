@@ -305,22 +305,25 @@ namespace Racials::Orsimer
     {
         const auto orc = Hub::GetStacks(a_player, g_orcStacksAV);
         if (orc > 0) {
-            Hub::SetStacks(a_player, g_orcStacksAV, orc - 1, ORC_MAX_STACKS, "Oath-Forged", "cooling out of combat");
+            Hub::SetStacks(a_player, g_orcStacksAV, orc - 1, ORC_MAX_STACKS, "Oath-Forged", "cooling out of combat",
+                           false);
         }
     }
 
     void OnLeaveCombat(RE::Actor* a_actor)
     {
-        Hub::SetStacks(a_actor, g_orcStacksAV, 0, ORC_MAX_STACKS, "Oath-Forged", "left combat");
+        Hub::SetStacks(a_actor, g_orcStacksAV, 0, ORC_MAX_STACKS, "Oath-Forged", "left combat", false);
     }
 
     void OnHitDealt(const Internal::HitContext& a_hit)
     {
-        if (!a_hit.meleeWeaponHit || a_hit.blocked || a_hit.bashed) return;
+        if (a_hit.blocked || a_hit.bashed) return;
+        const bool bowEligible = a_hit.byPlayer && a_hit.bowHit && Hub::AnyWeaponMode();
+        if (!a_hit.meleeWeaponHit && !bowEligible) return;
         if (!Hub::HasPerk(a_hit.aggressor, g_forms.perk)) return;
 
-        // Counted so a coverage gap between Precision and vanilla hit events shows up in the log
-        if (g_precisionDriving) {
+        // Precision only hooks melee swings, so bow hits in Any Weapon and Any Source always drive through TESHitEvent
+        if (g_precisionDriving && a_hit.meleeWeaponHit) {
             if (a_hit.liveVictim) {
                 ++g_vanillaMeleeSeen;
             }
@@ -394,6 +397,17 @@ namespace Racials::Orsimer
         if (g_orcStacksAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;
         const auto cur = Hub::GetStacks(a_player, g_orcStacksAV);
         Hub::SetStacks(a_player, g_orcStacksAV, cur + a_stacks, ORC_MAX_STACKS, "Oath-Forged", "external API");
+        return true;
+    }
+
+    // Melee and bow hits already build through OnHitDealt or Precision, so only bashes and offensive magic add here
+    bool OnAnySource(const Internal::AnySourceContext& a_ctx)
+    {
+        if (g_orcStacksAV == RE::ActorValue::kNone || !Hub::HasPerk(a_ctx.player, g_forms.perk)) return false;
+        if ((a_ctx.meleeWeaponHit || a_ctx.bowHit) && !a_ctx.bashed) return false;
+        if (Hub::GetStacks(a_ctx.player, g_orcStacksAV) >= ORC_MAX_STACKS) return false;
+        Hub::BumpStacks(a_ctx.player, g_orcStacksAV, ORC_MAX_STACKS, "Oath-Forged",
+                        a_ctx.magic ? "any-source offensive magic" : "any-source bash");
         return true;
     }
 }

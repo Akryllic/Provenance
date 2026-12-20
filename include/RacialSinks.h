@@ -5,6 +5,7 @@
 namespace Racials::Sinks
 {
     void Register();
+    void OnPreLoadGame();
     void OnGameLoaded();
     void TryAttachDodgeSink();
 
