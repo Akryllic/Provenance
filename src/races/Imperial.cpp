@@ -66,7 +66,7 @@ namespace
                a_weapon->IsCrossbow();
     }
 
-    // Passing nullptr checks any active spell cast (Styyx1/ValorPerks/include/UpdateManager.h:60)
+    // Passing nullptr matches any active currentSpell across the actor's magicCasters in RELOCATION_ID(37810, 38759) (CommonLibSSE-NG/src/RE/A/Actor.cpp:954-959)
     [[nodiscard]] bool IsWindingUp(RE::Actor* a_actor)
     {
         if (!a_actor) return false;

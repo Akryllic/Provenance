@@ -56,7 +56,7 @@ namespace Racials::Internal
         return (name && *name) ? name : "<unnamed>";
     }
 
-    // The engine's own actor value percentage function, same relocation as Styyx1/StyyxUtils/include/st-actor.h:701
+    // Calls SkyrimSE.exe Actor::GetActorValuePercent directly across 1.5.97, 1.6.1170, and 1.7.104 (RELOCATION_ID(36347, 37337))
     float GetActorValuePercentage(RE::Actor* a_actor, RE::ActorValue a_av)
     {
         using func_t = float (*)(RE::Actor*, RE::ActorValue);
@@ -69,7 +69,7 @@ namespace Racials::Internal
         CastOnWithMagnitude(a_spell, a_caster, a_target, 0.0f);
     }
 
-    // Magnitude override lets instant spells scale at cast time while still crediting the caster (vinymayan/PayloadInterpreter/src/payloadHandlers/spellCastHandler.cpp:63)
+    // Magnitude override lets instant spells scale at cast time while still crediting the caster (CommonLibSSE-NG/include/RE/M/MagicCaster.h:63,118)
     void CastOnWithMagnitude(RE::SpellItem* a_spell, RE::Actor* a_caster, RE::TESObjectREFR* a_target,
                              float a_magnitude)
     {

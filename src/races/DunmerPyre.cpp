@@ -178,7 +178,7 @@ namespace
         }
     }
 
-    // 360-degree Havok LOS raycast avoids PlayerCharacter::HasLineOfSight's camera frustum cull (vinymayan/Trick-Death/src/PlayerLootManager.cpp:47-59)
+    // 360-degree Havok LOS raycast avoids PlayerCharacter::HasLineOfSight's camera frustum cull (CommonLibSSE-NG/include/RE/B/bhkWorld.h:41,46, CommonLibSSE-NG/include/RE/B/bhkPickData.h:14-19)
     [[nodiscard]] bool HasRadialLineOfSight(RE::Actor* a_player, RE::Actor* a_target)
     {
         auto* cell = a_player ? a_player->GetParentCell() : nullptr;
@@ -303,7 +303,7 @@ namespace
             }
 
             if (!IsPushImmune(victim)) {
-                // Native directional stagger breaks melee wind-ups (Styyx1/StyyxUtils/include/st-actor.h:295-300)
+                // Native directional stagger breaks melee wind-ups (CommonLibSSE-NG/include/RE/A/Actor.h:775, CommonLibSSE-NG/src/RE/A/Actor.cpp:1351-1356)
                 victim->Stagger(PYRE_STAGGER_MIN + (PYRE_STAGGER_MAX - PYRE_STAGGER_MIN) * prox, a_player);
 
                 // Horizontal ApplyCurrent shoves standing targets out of swing reach in Havok m/s without ragdolling

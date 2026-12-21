@@ -164,7 +164,7 @@ namespace
     }
 
     // Activate is vfunc 0x37 on TESFlora, TESObjectTREE, TESObjectACTI and TESFurniture, each with its own vtable
-    // Same vtable hook as vinymayan/Book-of-Perks/src/BookManager.cpp:26-43,408-409
+    // Overrides TESBoundObject::Activate slot 0x37 on each form vtable (CommonLibSSE-NG/include/RE/T/TESBoundObject.h:44, CommonLibSSE-NG/include/RE/T/TESFlora.h:32, CommonLibSSE-NG/include/RE/T/TESObjectTREE.h:83, CommonLibSSE-NG/include/RE/T/TESObjectACTI.h:70, CommonLibSSE-NG/include/RE/T/TESFurniture.h:125)
     template <class TForm, bool HasProduce>
     struct ActivateHook
     {
@@ -247,7 +247,7 @@ namespace
     }
 
     // The activation prompt is a HUDData message whose text is the prompt, name and tag on separate lines
-    // Done the same way as Styyx1/ImmersiveActivate/src/Manager.cpp:38-117
+    // Hooks UIMessageQueue::AddMessage to rewrite HUDData::text for crosshairRef (CommonLibSSE-NG/include/RE/H/HUDData.h:14,33-34, CommonLibSSE-NG/include/RE/U/UIMessageQueue.h:24)
     struct SendHUDMessage
     {
         static void thunk(RE::UIMessageQueue* a_this, const RE::BSFixedString& a_menuName, RE::UI_MESSAGE_TYPE a_type,
@@ -386,7 +386,7 @@ namespace GreenPact
         const auto dest = CallSite::Destination(site);
         const auto queueGlobal = REL::Relocation<std::uintptr_t>{ RELOCATION_ID(514285, 400445) }.address();
         const auto addMessage = REL::Relocation<std::uintptr_t>{ RELOCATION_ID(13530, 13631) }.address();
-        // Another plugin may have hooked this call already (Styyx1/ImmersiveActivate/src/Manager.cpp:115), so the UIMessageQueue load right before it is what proves it's the right spot
+        // Another plugin may have hooked this call already (community-shaders/skyrim-community-shaders/src/Utils/VersionedRelocation.h:55-60), so the UIMessageQueue::GetSingleton load right before it proves it's the right spot (CommonLibSSE-NG/src/RE/U/UIMessageQueue.cpp:10,17)
         // Verified across all three runtimes, patchsite 40621+0x280/5, 1.7.104:40621+0x280/5, 1.5.97:39535+0x289/5
         const bool anchored = CallSite::RcxLoadEndingAt(site) == queueGlobal;
         if (CallSite::Hookable(dest, addMessage, anchored)) {

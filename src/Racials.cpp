@@ -287,7 +287,7 @@ namespace
                       (reading.inCombat || reading.value > 0 || reading.lit || reading.crisis || reading.ticking);
     }
 
-    // Main update call site (NoahBoddie/poison-aid/src/Hooks.h:545-548, Styyx1/STweaks-Rewrite/src/hooks.h:81)
+    // Main update call site RELOCATION_ID(35565, 36564) (ersh1/Precision/src/Hooks.h:13,18, NoahBoddie/poison-aid/src/Hooks.h:545-548)
     struct MainUpdateHook
     {
         static void thunk()

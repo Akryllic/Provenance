@@ -181,7 +181,7 @@ namespace
 
     [[nodiscard]] bool InList(const RE::BGSListForm* a_list, const RE::TESForm* a_form)
     {
-        // HasForm checks the list's own forms and anything a script added, same use as vinymayan/Dynamic-Forms-Generator/src/Manager.cpp:5104
+        // HasForm checks both forms and scriptAddedTempForms in one call (CommonLibSSE-NG/src/RE/B/BGSListForm.cpp:25-42)
         return a_list && a_form && a_list->HasForm(a_form);
     }
 

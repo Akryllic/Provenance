@@ -74,7 +74,7 @@ namespace
                a_av == RE::ActorValue::kRestoration;
     }
 
-    // Playable spells, scrolls and staves in the five magic schools (Styyx1/StyyxUtils/include/st-magic.h:25-52)
+    // Playable spells, scrolls and staves in the five magic schools (CommonLibSSE-NG/include/RE/M/MagicSystem.h:65-85, CommonLibSSE-NG/include/RE/M/MagicItem.h:84,103,133)
     [[nodiscard]] bool IsResonanceCast(const RE::MagicItem* a_magic)
     {
         if (!a_magic) return false;

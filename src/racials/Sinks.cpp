@@ -24,7 +24,7 @@ namespace
                                  RE::MagicSystem::CannotCastReason*, bool);
     REL::Relocation<CheckCast_t> g_checkCast;
 
-    // ActorMagicCaster vtable slot 0x0A blocks silenced casters and latches player dual-casts before release clears the flag (Styyx1/STweaks-Rewrite/src/hooks.h:118)
+    // ActorMagicCaster::CheckCast vtable slot 0x0A blocks silenced casters and latches player dual-casts before release clears the flag (CommonLibSSE-NG/include/RE/A/ActorMagicCaster.h:51)
     bool HookCheckCast(RE::ActorMagicCaster* a_this, RE::MagicItem* a_spell, bool a_dualCast, float* a_effectStrength,
                        RE::MagicSystem::CannotCastReason* a_reason, bool a_useBaseValueForCost)
     {
@@ -130,7 +130,7 @@ namespace
         return false;
     }
 
-    // TKDR_DodgeStart is the same tag TK Dodge RE Addon listens for (Styyx1/TKDodgeAddon/src/AnimationEvents.cpp:39)
+    // Listens for TK Dodge RE's TKDR_DodgeStart animation graph event tag (CommonLibSSE-NG/include/RE/B/BSAnimationGraphEvent.h:9)
     class DodgeSink : public RE::BSTEventSink<RE::BSAnimationGraphEvent>
     {
     public:

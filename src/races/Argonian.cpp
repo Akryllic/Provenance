@@ -323,7 +323,7 @@ namespace Racials::Argonian
         }
 
         if (a_hit.meleeWeaponHit || a_hit.bashed || a_hit.bowHit) {
-            // Heading angle from the target's facing direction, same call as Styyx1/STweaks-Rewrite/src/hooks.cpp:879-880
+            // Heading angle from the target's facing direction (CommonLibSSE-NG/include/RE/T/TESObjectREFR.h:403, CommonLibSSE-NG/src/RE/T/TESObjectREFR.cpp:398-412)
             const float angle = a_hit.victim->GetHeadingAngle(a_hit.aggressor->GetPosition(), true);
             if (angle >= FLANK_ANGLE_DEG) {
                 BuildHistSap(a_hit.aggressor, "flanking hit");

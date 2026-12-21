@@ -67,7 +67,7 @@ namespace
         return false;
     }
 
-    // Playable spells, scrolls and staves (Styyx1/StyyxUtils/include/st-magic.h:25-52), filtered to Destruction Fire or Illusion
+    // Playable spells, scrolls and staves (CommonLibSSE-NG/include/RE/M/MagicSystem.h:65-85, CommonLibSSE-NG/include/RE/M/MagicItem.h:84,103), filtered to Destruction Fire or Illusion
     [[nodiscard]] bool IsFireOrIllusionCast(const RE::MagicItem* a_magic)
     {
         if (!a_magic) return false;

@@ -46,7 +46,7 @@ namespace
 
         // Extra value ids are assigned per save, so they have to be resolved again on every load
         case SKSE::MessagingInterface::kPostLoadGame:
-            // SKSE passes the kPostLoadGame success flag as the pointer value itself, nullptr on failure (vinymayan/Trick-Death/src/plugin.cpp:99-102)
+            // SKSE passes the kPostLoadGame success flag as the pointer value itself, nullptr on failure (ianpatt/skse64/skse64/Hooks_SaveLoad.cpp:51, CommonLibSSE-NG/include/SKSE/Interfaces.h:454)
             if (!a_message->data) {
                 GreenPact::OnGameLoaded();
                 Vfx::OnPreLoadGame();

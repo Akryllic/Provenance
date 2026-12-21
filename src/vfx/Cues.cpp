@@ -231,7 +231,7 @@ namespace Vfx
             a_actor->ApplyEffectShader(a_shader, a_duration);
         }
 
-        // Spatializes a sound descriptor at the actor's 3D node with user-scaled volume (Styyx1/StyyxUtils/include/st-sounds.h:11-24, ItzIvy05/IvysAltDeathMod/src/DeathSound.cpp:62)
+        // Spatializes a sound descriptor at the actor's 3D node with user-scaled volume (CommonLibSSE-NG/include/RE/B/BSAudioManager.h:45, CommonLibSSE-NG/include/RE/B/BSSoundHandle.h:44-48, ItzIvy05/IvysAltDeathMod/src/DeathSound.cpp:62)
         void PlaySpatialSound(RE::Actor* a_actor, RE::BGSSoundDescriptorForm* a_sound, float a_baseVolume)
         {
             if (!a_actor || !a_sound || !AudioEnabled()) {
