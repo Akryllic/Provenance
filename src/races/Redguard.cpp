@@ -339,7 +339,8 @@ namespace Racials::Redguard
         a_out.counter = Hud::Counter::kShehai;
         a_out.max = std::max(1, g_shehai.hits.load());
         // The count clears as soon as Shehai wakes, so while it burns the row stays full
-        a_out.lit = Hub::HasActiveEffectFrom(a_player, g_forms.shehaiSpell);
+        const auto shehai = Hub::ActiveEffectTiming(a_player, g_forms.shehaiSpell);
+        a_out.lit = shehai.fraction >= 0.0f;
 
         const auto now = std::chrono::steady_clock::now();
         const float window = g_shehai.window.load();
@@ -347,14 +348,15 @@ namespace Racials::Redguard
         a_out.value = a_out.lit ? a_out.max : std::min(live, a_out.max);
 
         if (a_out.lit) {
-            const float rem = Hub::ActiveEffectRemainingFraction(a_player, g_forms.shehaiSpell);
             a_out.crisis = true;
-            a_out.ticking = rem >= 0.0f;
-            a_out.timerFrac = rem >= 0.0f ? rem : 1.0f;
+            a_out.ticking = true;
+            a_out.timerFrac = shehai.fraction;
+            a_out.timerSeconds = shehai.remaining;
         } else if (live > 0 && window > 0.0f) {
             const float since = std::chrono::duration<float>(now - g_shehaiLast).count();
             a_out.ticking = true;
-            a_out.timerFrac = std::clamp(1.0f - since / window, 0.0f, 1.0f);
+            a_out.timerSeconds = std::max(0.0f, window - since);
+            a_out.timerFrac = std::clamp(a_out.timerSeconds / window, 0.0f, 1.0f);
         }
         return true;
     }

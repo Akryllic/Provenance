@@ -52,6 +52,8 @@ namespace Hud
         const char* abilityName{ "" };
         const char* hudTitle{ "" };
         const char* crisisTitle{ "" };
+        const char* hudTitleCase{ "" };
+        const char* crisisTitleCase{ "" };
         const char* iconGlyph{ "" };
         EmblemAtlas::Icon emblemIcon{ EmblemAtlas::Icon::kPolarStar };
         std::int32_t defaultMax{ 5 };
@@ -73,6 +75,7 @@ namespace Hud
         bool inCombat{ false };
         bool ticking{ false };
         float timerFrac{ 0.0f };
+        float timerSeconds{ 0.0f };
     };
 
     // Looks up a race's emblem, palette, and counter titles by its living EditorID (e.g. "NordRace").

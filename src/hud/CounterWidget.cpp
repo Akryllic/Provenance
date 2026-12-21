@@ -12,6 +12,8 @@
 #include <FUCK_API.h>
 
 #include "ArcaneAtlas.h"
+#include "FlickCompat.h"
+#include "HudVeldun.h"
 #include "Theme.h"
 
 namespace
@@ -179,7 +181,8 @@ namespace
                 m.countW = MeasureAtlasText(m.countText, m.numCapH);
                 m.labelH = std::max(m.capH, m.numCapH) + 1.5f * a_u;
             } else {
-                FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kBold), 0.45f * a_scale);
+                const auto fallbackFont = Theme::Current().useFlickFont ? FUCK::Font::kBold : FUCK::Font::kRegular;
+                FUCK::PushFontScaled(FlickCompat::Font(fallbackFont), 0.45f * a_scale);
                 const ImVec2 tSz = FUCK::CalcTextSize(m.title);
                 const ImVec2 cSz = FUCK::CalcTextSize(m.countText.c_str());
                 FUCK::PopFont();
@@ -249,8 +252,6 @@ namespace
             const float u = FUCK::UIScale(1.0f) * scale;
             if (u <= 0.0f) return;
 
-            void* atlas = EnsureAtlas();
-
             const auto& theme = Theme::Current();
             const auto& visual = Hud::VisualForCounter(reading.counter);
             const auto style = Hud::CurrentStyle();
@@ -285,12 +286,45 @@ namespace
             const std::int32_t filled =
                 preview ? (notch > 0 ? notch : std::max(1, (pips * 3 + 4) / 5)) : liveFilled;
             const float timerFrac = preview ? 0.65f : std::clamp(reading.timerFrac, 0.0f, 1.0f);
+            const std::uint16_t timerTenths = preview ? 42u : reading.timerTenths;
             const bool ticking = preview || reading.ticking;
 
             const bool isPeak = !preview && (reading.lit || filled >= pips);
             const bool isHot = isPeak || reading.crisis;
             const Hud::ColorRGB activeRgb = reading.crisis ? visual.crisis : (isPeak ? visual.peak : visual.base);
             const float pulse = isHot ? (0.5f + 0.5f * std::sin(static_cast<float>(FUCK::GetTime()) * 6.0f)) : 0.0f;
+
+            if (theme.visualStyle == Theme::VisualStyle::kVeldun) {
+                Hud::Veldun::CounterDrawArgs args;
+                args.reading = reading;
+                args.visual = &visual;
+                args.pips = pips;
+                args.filled = filled;
+                args.notch = notch;
+                args.style = style;
+                args.backdrop = backdrop;
+                args.showEmblem = showEmblem;
+                args.showTimer = showTimer;
+                args.showLabel = showLabel;
+                args.preview = preview;
+                args.isPeak = isPeak;
+                args.isHot = isHot;
+                args.ticking = ticking;
+                args.alpha = alpha;
+                args.scale = scale;
+                args.u = u;
+                args.timerFrac = timerFrac;
+                args.timerTenths = timerTenths;
+                args.pulse = pulse;
+                args.popIndex = m_popIndex;
+                args.popAge = m_popAge;
+                args.popSeconds = POP_SECONDS;
+                args.activeRgb = activeRgb;
+                Hud::Veldun::DrawCounter(args);
+                return;
+            }
+
+            void* atlas = theme.useFlickFont ? nullptr : EnsureAtlas();
 
             const BoxMetrics m = MeasureBox(reading, visual, pips, filled, notch, style, showEmblem, showTimer,
                                             showLabel, atlas, scale, u, true);
@@ -374,14 +408,16 @@ namespace
                 if (!EmblemAtlas::Draw(visual.emblemIcon, embCenter, m.emblemR, Rgba(activeRgb, 0.96f * alpha),
                                        0.72f * alpha, 0.75f * u) &&
                     visual.iconGlyph && *visual.iconGlyph) {
-                    FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kGameIcons), 0.58f * scale);
-                    FUCK::PushStyleColor(ImGuiCol_TextShadow, ImVec4(0.0f, 0.0f, 0.0f, 0.80f * alpha));
-                    const ImVec2 iconSize = FUCK::CalcTextSize(visual.iconGlyph);
-                    FUCK::SetCursorScreenPos(
-                        ImVec2(embCenter.x - iconSize.x * 0.5f, embCenter.y - iconSize.y * 0.5f));
-                    FUCK::TextColored(Rgba(activeRgb, 0.96f * alpha), "%s", visual.iconGlyph);
-                    FUCK::PopStyleColor();
-                    FUCK::PopFont();
+                    if (ImFont* iconFont = FlickCompat::Font(FUCK::Font::kGameIcons)) {
+                        FUCK::PushFontScaled(iconFont, 0.58f * scale);
+                        FUCK::PushStyleColor(ImGuiCol_TextShadow, ImVec4(0.0f, 0.0f, 0.0f, 0.80f * alpha));
+                        const ImVec2 iconSize = FUCK::CalcTextSize(visual.iconGlyph);
+                        FUCK::SetCursorScreenPos(
+                            ImVec2(embCenter.x - iconSize.x * 0.5f, embCenter.y - iconSize.y * 0.5f));
+                        FUCK::TextColored(Rgba(activeRgb, 0.96f * alpha), "%s", visual.iconGlyph);
+                        FUCK::PopStyleColor();
+                        FUCK::PopFont();
+                    }
                 }
             }
 
@@ -406,7 +442,8 @@ namespace
                     DrawAtlasText(atlas, m.countText, ImVec2(countX + sh, numY + sh), m.numCapH, shadowCol);
                     DrawAtlasText(atlas, m.countText, ImVec2(countX, numY), m.numCapH, countCol);
                 } else {
-                    FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kBold), 0.45f * scale);
+                    const auto fallbackFont = theme.useFlickFont ? FUCK::Font::kBold : FUCK::Font::kRegular;
+                    FUCK::PushFontScaled(FlickCompat::Font(fallbackFont), 0.45f * scale);
                     FUCK::PushStyleColor(ImGuiCol_TextShadow, ImVec4(0.0f, 0.0f, 0.0f, 0.80f * alpha));
                     FUCK::SetCursorScreenPos(ImVec2(colX, curY));
                     FUCK::TextColored(titleCol, "%s", m.title);
@@ -546,6 +583,11 @@ namespace
             const bool preview = FUCK::IsMenuOpen() && liveFilled == 0 && !reading.crisis && !reading.lit;
             const std::int32_t filled =
                 preview ? (notch > 0 ? notch : std::max(1, (pips * 3 + 4) / 5)) : liveFilled;
+            if (Theme::Current().visualStyle == Theme::VisualStyle::kVeldun) {
+                return Hud::Veldun::MeasureCounterSize(reading, visual, pips, filled, notch, Hud::CurrentStyle(),
+                                                       Hud::ShowEmblem(), Hud::DecayBar(), Hud::ShowLabel(),
+                                                       m_lastWindowScale, u);
+            }
             const BoxMetrics m = MeasureBox(reading, visual, pips, filled, notch, Hud::CurrentStyle(),
                                             Hud::ShowEmblem(), Hud::DecayBar(), Hud::ShowLabel(), nullptr,
                                             m_lastWindowScale, u, false);

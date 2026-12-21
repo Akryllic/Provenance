@@ -219,19 +219,28 @@ namespace Racials::Internal
         return found;
     }
 
-    float ActiveEffectRemainingFraction(RE::Actor* a_actor, RE::MagicItem* a_spell)
+    EffectTiming ActiveEffectTiming(RE::Actor* a_actor, RE::MagicItem* a_spell)
     {
-        float best = -1.0f;
+        EffectTiming best;
         ForEachEffectFrom(a_actor, a_spell, [&best](RE::ActiveEffect* a_effect) {
             if (a_effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled) ||
                 a_effect->duration <= 0.0f || a_effect->elapsedSeconds >= a_effect->duration) {
                 return false;
             }
-            const float rem = std::clamp(1.0f - a_effect->elapsedSeconds / a_effect->duration, 0.0f, 1.0f);
-            best = std::max(best, rem);
+            const float remaining = std::max(0.0f, a_effect->duration - a_effect->elapsedSeconds);
+            const float frac = std::clamp(remaining / a_effect->duration, 0.0f, 1.0f);
+            if (frac > best.fraction) {
+                best.fraction = frac;
+                best.remaining = remaining;
+            }
             return false;
         });
         return best;
+    }
+
+    float ActiveEffectRemainingFraction(RE::Actor* a_actor, RE::MagicItem* a_spell)
+    {
+        return ActiveEffectTiming(a_actor, a_spell).fraction;
     }
 
     // Collects them first and dispels after the walk is done

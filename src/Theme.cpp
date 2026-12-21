@@ -150,6 +150,35 @@ namespace
         return false;
     }
 
+    [[nodiscard]] bool TryParseInt(std::string_view a_raw, std::int32_t& a_out)
+    {
+        const std::string s = Trim(std::string(a_raw));
+        if (s.empty()) {
+            return false;
+        }
+        std::int32_t val = 0;
+        const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), val, 10);
+        if (ec != std::errc{} || ptr != s.data() + s.size()) {
+            return false;
+        }
+        a_out = val;
+        return true;
+    }
+
+    void ApplyBool(const std::string& a_key, std::string_view a_raw, bool& a_target, bool& a_explicitFlag,
+                   const char* a_path, std::size_t& a_applied)
+    {
+        bool parsed = false;
+        if (TryParseBool(a_raw, parsed)) {
+            a_target = parsed;
+            a_explicitFlag = true;
+            ++a_applied;
+        } else {
+            logger::warn("Theme: invalid boolean '{}' for {} in {}, keeping default.", Trim(std::string(a_raw)), a_key,
+                         a_path);
+        }
+    }
+
     void ApplyClampedFloat(const std::string& a_key, std::string_view a_raw, float a_min, float a_max, float& a_target,
                            const char* a_path, std::size_t& a_applied)
     {
@@ -194,6 +223,9 @@ namespace
         if (a_lowerKey == "rhudsegemptyborder") return &a_theme.hudSegEmptyBorder;
         if (a_lowerKey == "rhudnotchidle") return &a_theme.hudNotchIdle;
         if (a_lowerKey == "rhudtimertrack") return &a_theme.hudTimerTrack;
+        if (a_lowerKey == "rhudaccent") return &a_theme.hudAccent;
+        if (a_lowerKey == "rhudtrackbg") return &a_theme.hudTrackBg;
+        if (a_lowerKey == "rhudtextshadow") return &a_theme.hudTextShadow;
         if (a_lowerKey == "roverlayplate") return &a_theme.overlayPlate;
         if (a_lowerKey == "roverlayhalo") return &a_theme.overlayHalo;
         return nullptr;
@@ -217,6 +249,11 @@ namespace
         std::string section;
         std::string line;
         bool firstLine = true;
+        bool setUseFlickFont = false;
+        bool setTitleCase = false;
+        bool setFramelessHud = false;
+        bool setInheritFlick = false;
+        bool setHudGlow = false;
         while (std::getline(file, line)) {
             if (firstLine) {
                 StripUtf8Bom(line);
@@ -240,17 +277,32 @@ namespace
             const std::string_view val(line.data() + eq + 1, line.size() - eq - 1);
 
             if (section == "style") {
-                if (key == "bhudglow") {
-                    bool parsed = true;
-                    if (TryParseBool(val, parsed)) {
-                        a_theme.hudGlow = parsed;
+                if (key == "ivisualstyle") {
+                    std::int32_t parsed = 0;
+                    if (TryParseInt(val, parsed)) {
+                        const std::int32_t clamped = std::clamp(parsed, 0, 1);
+                        if (clamped != parsed) {
+                            logger::warn("Theme: clamped {} from {} to {} in {}.", rawKey, parsed, clamped,
+                                         THEME_INI_PATH);
+                        }
+                        a_theme.visualStyle = static_cast<Theme::VisualStyle>(clamped);
                         ++a_applied;
                     } else {
-                        logger::warn("Theme: invalid boolean '{}' for {} in {}, keeping default.", Trim(std::string(val)),
-                                     rawKey, THEME_INI_PATH);
+                        logger::warn("Theme: invalid integer '{}' for {} in {}, keeping default.",
+                                     Trim(std::string(val)), rawKey, THEME_INI_PATH);
                     }
+                } else if (key == "buseflickfont") {
+                    ApplyBool(rawKey, val, a_theme.useFlickFont, setUseFlickFont, THEME_INI_PATH, a_applied);
+                } else if (key == "btitlecaselabels") {
+                    ApplyBool(rawKey, val, a_theme.titleCaseLabels, setTitleCase, THEME_INI_PATH, a_applied);
+                } else if (key == "bframelesshud") {
+                    ApplyBool(rawKey, val, a_theme.framelessHud, setFramelessHud, THEME_INI_PATH, a_applied);
+                } else if (key == "binheritflicktheme") {
+                    ApplyBool(rawKey, val, a_theme.inheritFlickTheme, setInheritFlick, THEME_INI_PATH, a_applied);
+                } else if (key == "bhudglow") {
+                    ApplyBool(rawKey, val, a_theme.hudGlow, setHudGlow, THEME_INI_PATH, a_applied);
                 } else if (key == "fcardrounding") {
-                    ApplyClampedFloat(rawKey, val, 0.0f, 2.0f, a_theme.cardRounding, THEME_INI_PATH, a_applied);
+                    ApplyClampedFloat(rawKey, val, 0.0f, 8.0f, a_theme.cardRounding, THEME_INI_PATH, a_applied);
                 } else if (key == "fpillfillalpha") {
                     ApplyClampedFloat(rawKey, val, 0.0f, 1.0f, a_theme.pillFillAlpha, THEME_INI_PATH, a_applied);
                 } else if (key == "fpilledgealpha") {
@@ -272,6 +324,15 @@ namespace
                     logger::warn("Theme: unknown [Colors] key '{}' in {}, ignored.", rawKey, THEME_INI_PATH);
                 }
             }
+        }
+
+        // Setting iVisualStyle = 1 enables the full Vel'dun presentation unless an explicit flag turns a piece back off
+        if (a_theme.visualStyle == Theme::VisualStyle::kVeldun) {
+            if (!setUseFlickFont) a_theme.useFlickFont = true;
+            if (!setTitleCase) a_theme.titleCaseLabels = true;
+            if (!setFramelessHud) a_theme.framelessHud = true;
+            if (!setInheritFlick) a_theme.inheritFlickTheme = true;
+            if (!setHudGlow) a_theme.hudGlow = false;
         }
         return true;
     }
@@ -352,8 +413,12 @@ namespace Theme
 
         g_active.store(&g_loadedTheme, std::memory_order_release);
         if (hasThemeFile) {
-            logger::info("Theme: loaded {} color/style overrides from {} (hudGlow={}, rounding={:.1f}).", themeKeys,
-                         THEME_INI_PATH, g_loadedTheme.hudGlow, g_loadedTheme.cardRounding);
+            logger::info(
+                "Theme: loaded {} overrides from {} (visualStyle={}, flickFont={}, titleCase={}, frameless={}, "
+                "inheritFlick={}, hudGlow={}, rounding={:.1f}).",
+                themeKeys, THEME_INI_PATH, static_cast<int>(g_loadedTheme.visualStyle), g_loadedTheme.useFlickFont,
+                g_loadedTheme.titleCaseLabels, g_loadedTheme.framelessHud, g_loadedTheme.inheritFlickTheme,
+                g_loadedTheme.hudGlow, g_loadedTheme.cardRounding);
         }
         if (hasLayoutFile && g_loadedTheme.layout.enabled) {
             logger::info("Theme: loaded HUD layout preset from {} (anchor={:.3f},{:.3f} pivot={:.2f},{:.2f}).",

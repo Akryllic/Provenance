@@ -142,8 +142,15 @@ namespace Racials::Internal
     void ReconcilePlayerBaseOffsets(RE::SpellItem* a_playerStatsAb, bool a_syncCachedPlayerBase);
     void SyncNewGamePlayerBasePools(RE::Actor* a_player);
 
+    struct EffectTiming
+    {
+        float fraction{ -1.0f };
+        float remaining{ 0.0f };
+    };
+
     [[nodiscard]] RE::HighProcessData* VoiceBlock(RE::Actor* a_actor);
     [[nodiscard]] bool HasActiveEffectFrom(RE::Actor* a_actor, RE::MagicItem* a_spell);
+    [[nodiscard]] EffectTiming ActiveEffectTiming(RE::Actor* a_actor, RE::MagicItem* a_spell);
     [[nodiscard]] float ActiveEffectRemainingFraction(RE::Actor* a_actor, RE::MagicItem* a_spell);
     void DispelEffectsFrom(RE::Actor* a_actor, RE::MagicItem* a_spell);
     [[nodiscard]] bool ActorMatchesList(RE::Actor* a_actor, RE::BGSListForm* a_list);
@@ -322,7 +329,7 @@ namespace Racials::Khajiit
     void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply);
     void OnPlayerDodge(RE::Actor* a_player);
     void OnPlayerDying(RE::Actor* a_player, RE::Actor* a_victim);
-    [[nodiscard]] float BleedRemainingFraction(RE::Actor* a_victim);
+    [[nodiscard]] Internal::EffectTiming BleedTiming(RE::Actor* a_victim);
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     void DebugSetStacks(std::int32_t a_value);

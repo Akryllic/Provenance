@@ -315,6 +315,7 @@ namespace Racials::Imperial
             a_out.lit = true;
             a_out.ticking = true;
             a_out.timerFrac = rallyRem;
+            a_out.timerSeconds = rallyRem * RALLY_DURATION;
             return true;
         }
 

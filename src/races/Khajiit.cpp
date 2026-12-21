@@ -528,14 +528,14 @@ namespace Racials::Khajiit
         }
     }
 
-    float BleedRemainingFraction(RE::Actor* a_victim)
+    Hub::EffectTiming BleedTiming(RE::Actor* a_victim)
     {
-        if (!a_victim) return -1.0f;
+        Hub::EffectTiming best;
+        if (!a_victim) return best;
         auto* magicTarget = a_victim->AsMagicTarget();
         auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
-        if (!effects) return -1.0f;
+        if (!effects) return best;
 
-        float best = -1.0f;
         for (const auto* effect : *effects) {
             if (!effect || effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled) ||
                 effect->duration <= 0.0f || effect->elapsedSeconds >= effect->duration) {
@@ -550,8 +550,12 @@ namespace Racials::Khajiit
                 }
             }
             if (!matched) continue;
-            const float frac = std::clamp(1.0f - effect->elapsedSeconds / effect->duration, 0.0f, 1.0f);
-            best = std::max(best, frac);
+            const float remaining = std::max(0.0f, effect->duration - effect->elapsedSeconds);
+            const float frac = std::clamp(remaining / effect->duration, 0.0f, 1.0f);
+            if (best.fraction < 0.0f || remaining > best.remaining) {
+                best.fraction = frac;
+                best.remaining = remaining;
+            }
         }
         return best;
     }
@@ -600,11 +604,14 @@ namespace Racials::Khajiit
         a_out.notch = 0;
         a_out.lit = a_out.value >= a_out.max;
 
-        const float pounceRem = g_forms.pounceSpell ? Hub::ActiveEffectRemainingFraction(a_player, g_forms.pounceSpell) : -1.0f;
-        if (pounceRem >= 0.0f) {
-            a_out.crisis = true;
-            a_out.ticking = true;
-            a_out.timerFrac = pounceRem;
+        if (g_forms.pounceSpell) {
+            const auto pounce = Hub::ActiveEffectTiming(a_player, g_forms.pounceSpell);
+            if (pounce.fraction >= 0.0f) {
+                a_out.crisis = true;
+                a_out.ticking = true;
+                a_out.timerFrac = pounce.fraction;
+                a_out.timerSeconds = pounce.remaining;
+            }
         }
         return true;
     }

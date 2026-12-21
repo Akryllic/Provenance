@@ -40,6 +40,7 @@ namespace Racials::Dunmer::Detail
         void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply);
         [[nodiscard]] bool IsOwnMagic(const RE::MagicItem* a_magic);
         [[nodiscard]] RE::SpellItem* ActiveSpell(RE::Actor* a_player);
+        [[nodiscard]] Internal::EffectTiming ActiveTiming(RE::Actor* a_player);
         [[nodiscard]] std::int32_t StokedStacks();
         void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);
     }

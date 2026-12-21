@@ -648,12 +648,52 @@ namespace Racials::Dunmer::Detail::Pyre
     RE::SpellItem* ActiveSpell(RE::Actor* a_player)
     {
         if (!a_player) return nullptr;
-        for (auto* spell : g_forms.pyreSpells) {
-            if (spell && Hub::HasActiveEffectFrom(a_player, spell)) {
-                return spell;
+        auto* magicTarget = a_player->AsMagicTarget();
+        auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+        if (!effects) return nullptr;
+
+        for (const auto* effect : *effects) {
+            if (!effect || effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled)) {
+                continue;
+            }
+            for (auto* spell : g_forms.pyreSpells) {
+                if (spell && effect->spell == spell) {
+                    return spell;
+                }
             }
         }
         return nullptr;
+    }
+
+    Hub::EffectTiming ActiveTiming(RE::Actor* a_player)
+    {
+        Hub::EffectTiming best;
+        if (!a_player) return best;
+        auto* magicTarget = a_player->AsMagicTarget();
+        auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+        if (!effects) return best;
+
+        for (const auto* effect : *effects) {
+            if (!effect || effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled) ||
+                effect->duration <= 0.0f || effect->elapsedSeconds >= effect->duration) {
+                continue;
+            }
+            bool matched = false;
+            for (const auto* spell : g_forms.pyreSpells) {
+                if (spell && effect->spell == spell) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched) continue;
+            const float remaining = std::max(0.0f, effect->duration - effect->elapsedSeconds);
+            const float frac = std::clamp(remaining / effect->duration, 0.0f, 1.0f);
+            if (frac > best.fraction) {
+                best.fraction = frac;
+                best.remaining = remaining;
+            }
+        }
+        return best;
     }
 
     std::int32_t StokedStacks()

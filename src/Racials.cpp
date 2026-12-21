@@ -244,9 +244,11 @@ namespace
         if (!r.ticking && r.value > 0) {
             if (!r.inCombat) {
                 if (g_outOfCombatFor < Hub::DECAY_DELAY) {
-                    r.timerFrac = std::clamp(1.0f - g_outOfCombatFor / Hub::DECAY_DELAY, 0.0f, 1.0f);
+                    r.timerSeconds = std::max(0.0f, Hub::DECAY_DELAY - g_outOfCombatFor);
+                    r.timerFrac = std::clamp(r.timerSeconds / Hub::DECAY_DELAY, 0.0f, 1.0f);
                 } else {
-                    r.timerFrac = std::clamp(1.0f - g_decayAccum / Hub::DECAY_INTERVAL, 0.0f, 1.0f);
+                    r.timerSeconds = std::max(0.0f, Hub::DECAY_INTERVAL - g_decayAccum);
+                    r.timerFrac = std::clamp(r.timerSeconds / Hub::DECAY_INTERVAL, 0.0f, 1.0f);
                 }
                 r.ticking = true;
             } else {

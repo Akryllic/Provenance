@@ -10,6 +10,7 @@
 
 #include <FUCK_API.h>
 
+#include "FlickCompat.h"
 #include "Hud.h"
 #include "Settings.h"
 #include "TargetOverlay.h"
@@ -227,6 +228,9 @@ namespace Menu
             logger::info("Menu: FLICK not connected, no menu registered.");
             return;
         }
+        FlickCompat::CacheVersion();
+        logger::info("Menu: FLICK API v{} active (v8 game fonts: {}, v9 themed primitives: {}).",
+                     FlickCompat::ApiVersion(), FlickCompat::HasV8(), FlickCompat::HasV9());
 
         MenuDetail::RegisterBloodlinePage();
         MenuDetail::RegisterSettingsPages();

@@ -20,6 +20,7 @@ namespace Hud::Internal
         bool crisis{ false };
         bool ticking{ false };
         float timerFrac{ 0.0f };
+        std::uint16_t timerTenths{ 0 };
     };
 
     [[nodiscard]] Unpacked ReadState() noexcept;

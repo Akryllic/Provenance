@@ -30,6 +30,8 @@ namespace
         .abilityName = "",
         .hudTitle = "",
         .crisisTitle = "",
+        .hudTitleCase = "",
+        .crisisTitleCase = "",
         .iconGlyph = ICON_GI_POLAR_STAR,
         .emblemIcon = EmblemAtlas::Icon::kPolarStar,
         .defaultMax = 5,
@@ -42,32 +44,35 @@ namespace
     // Visual identity per playable race, shared between the HUD widget and the My Bloodline card
     constexpr std::array<Hud::RaceVisual, 10> RACE_VISUALS{ {
         { Hud::Counter::kMettle, "NordRace", "Sovngarde's Mettle", "SOVNGARDE'S METTLE", "CRISIS SURGE",
-          ICON_GI_BATTLE_AXE, EmblemAtlas::Icon::kBattleAxe, 5, 3, Rgb(176, 206, 232), Rgb(91, 155, 213),
-          Rgb(196, 54, 78) },
+          "Sovngarde's Mettle", "Crisis Surge", ICON_GI_BATTLE_AXE, EmblemAtlas::Icon::kBattleAxe, 5, 3,
+          Rgb(176, 206, 232), Rgb(91, 155, 213), Rgb(196, 54, 78) },
         { Hud::Counter::kHistSap, "ArgonianRace", "Hist-Sap Surge", "HIST-SAP SURGE", "HIST AWAKENED",
-          ICON_GI_DROP, EmblemAtlas::Icon::kDrop, 4, 0, Rgb(62, 140, 111), Rgb(92, 198, 154), Rgb(44, 140, 120) },
+          "Hist-Sap Surge", "Hist Awakened", ICON_GI_DROP, EmblemAtlas::Icon::kDrop, 4, 0, Rgb(62, 140, 111),
+          Rgb(92, 198, 154), Rgb(44, 140, 120) },
         { Hud::Counter::kResonance, "HighElfRace", "Aetherial Resonance", "AETHERIAL RESONANCE", "RESONANCE PEAK",
-          ICON_GI_POLAR_STAR, EmblemAtlas::Icon::kPolarStar, 5, 0, Rgb(61, 126, 166), Rgb(91, 155, 213),
-          Rgb(212, 55, 115) },
-        { Hud::Counter::kCinderEdge, "DarkElfRace", "Veloth's Flame", "CINDER-EDGE", "VELOTH'S PYRE",
-          ICON_GI_FLAME, EmblemAtlas::Icon::kFlame, 3, 0, Rgb(212, 102, 72), Rgb(224, 78, 56), Rgb(196, 54, 78) },
+          "Aetherial Resonance", "Resonance Peak", ICON_GI_POLAR_STAR, EmblemAtlas::Icon::kPolarStar, 5, 0,
+          Rgb(61, 126, 166), Rgb(91, 155, 213), Rgb(212, 55, 115) },
+        { Hud::Counter::kCinderEdge, "DarkElfRace", "Veloth's Flame", "CINDER-EDGE", "VELOTH'S PYRE", "Cinder-Edge",
+          "Veloth's Pyre", ICON_GI_FLAME, EmblemAtlas::Icon::kFlame, 3, 0, Rgb(212, 102, 72), Rgb(224, 78, 56),
+          Rgb(196, 54, 78) },
         { Hud::Counter::kLegion, "ImperialRace", "Legion Discipline", "LEGION DISCIPLINE", "IMPERIAL FORMATION",
-          ICON_GI_DRAGON_SHIELD, EmblemAtlas::Icon::kDragonShield, 5, 0, Rgb(234, 228, 220), Rgb(196, 54, 78),
-          Rgb(168, 50, 68) },
+          "Legion Discipline", "Imperial Formation", ICON_GI_DRAGON_SHIELD, EmblemAtlas::Icon::kDragonShield, 5, 0,
+          Rgb(234, 228, 220), Rgb(196, 54, 78), Rgb(168, 50, 68) },
         { Hud::Counter::kLunarRhythm, "KhajiitRace", "Rhythm of Jone and Jode", "RHYTHM OF JONE & JODE",
-          "JONE'S POUNCE", ICON_GI_MOON, EmblemAtlas::Icon::kMoon, 5, 0, Rgb(196, 188, 204), Rgb(212, 55, 115),
-          Rgb(224, 92, 74) },
+          "JONE'S POUNCE", "Lunar Rhythm", "Jone's Pounce", ICON_GI_MOON, EmblemAtlas::Icon::kMoon, 5, 0,
+          Rgb(196, 188, 204), Rgb(212, 55, 115), Rgb(224, 92, 74) },
         { Hud::Counter::kRiposte, "BretonRace", "Direnni Riposte", "DIRENNI RIPOSTE", "WARD RIPOSTE READY",
-          ICON_GI_WHITE_TOWER, EmblemAtlas::Icon::kWhiteTower, 3, 0, Rgb(59, 115, 185), Rgb(91, 155, 213),
-          Rgb(46, 141, 181) },
-        { Hud::Counter::kOathForged, "OrcRace", "Oath-Forged", "OATH-FORGED", "UNBROKEN PARIAH",
-          ICON_GI_ANVIL, EmblemAtlas::Icon::kAnvil, 6, 0, Rgb(204, 107, 73), Rgb(196, 54, 78), Rgb(224, 74, 62) },
+          "Direnni Riposte", "Ward Riposte Ready", ICON_GI_WHITE_TOWER, EmblemAtlas::Icon::kWhiteTower, 3, 0,
+          Rgb(59, 115, 185), Rgb(91, 155, 213), Rgb(46, 141, 181) },
+        { Hud::Counter::kOathForged, "OrcRace", "Oath-Forged", "OATH-FORGED", "UNBROKEN PARIAH", "Oath-Forged",
+          "Unbroken Pariah", ICON_GI_ANVIL, EmblemAtlas::Icon::kAnvil, 6, 0, Rgb(204, 107, 73), Rgb(196, 54, 78),
+          Rgb(224, 74, 62) },
         { Hud::Counter::kShehai, "RedguardRace", "Ansei's Gambit", "ANSEI'S GAMBIT", "SHEHAI MANIFESTED",
-          ICON_GI_CROSSED_SABRES, EmblemAtlas::Icon::kCrossedSabres, 3, 0, Rgb(212, 112, 82), Rgb(196, 54, 78),
-          Rgb(61, 126, 166) },
-        { Hud::Counter::kGreenPact, "WoodElfRace", "Green Pact", "GREEN PACT", "MARK OF THE HORN",
-          ICON_GI_STAG_HEAD, EmblemAtlas::Icon::kStagHead, 4, 0, Rgb(62, 140, 111), Rgb(88, 178, 134),
-          Rgb(204, 107, 73) },
+          "Ansei's Gambit", "Shehai Manifested", ICON_GI_CROSSED_SABRES, EmblemAtlas::Icon::kCrossedSabres, 3, 0,
+          Rgb(212, 112, 82), Rgb(196, 54, 78), Rgb(61, 126, 166) },
+        { Hud::Counter::kGreenPact, "WoodElfRace", "Green Pact", "GREEN PACT", "MARK OF THE HORN", "Green Pact",
+          "Mark of the Horn", ICON_GI_STAG_HEAD, EmblemAtlas::Icon::kStagHead, 4, 0, Rgb(62, 140, 111),
+          Rgb(88, 178, 134), Rgb(204, 107, 73) },
     } };
 
     // FLICK draws on its own thread, so the game thread packs each reading into one atomic and Draw never sees half of one
@@ -94,11 +99,13 @@ namespace
         const auto notch = static_cast<std::uint64_t>(std::clamp(a_reading.notch, 0, 15));
         const auto crisisPower = static_cast<std::uint64_t>(std::clamp(a_reading.crisisPower, 0, 3));
         const auto timer = static_cast<std::uint64_t>(std::clamp(a_reading.timerFrac, 0.0f, 1.0f) * 1000.0f + 0.5f);
+        const auto tenths =
+            static_cast<std::uint64_t>(std::clamp(a_reading.timerSeconds, 0.0f, 102.3f) * 10.0f + 0.5f);
         return static_cast<std::uint64_t>(a_reading.counter) | (value << 8) | (max << 16) |
                (static_cast<std::uint64_t>(a_reading.lit) << 24) | (static_cast<std::uint64_t>(a_wanted) << 25) |
                (static_cast<std::uint64_t>(a_reading.crisis) << 26) |
                (static_cast<std::uint64_t>(a_reading.ticking) << 27) | ((timer & 0x3FFULL) << 28) |
-               ((notch & 0xFULL) << 38) | ((crisisPower & 0x3ULL) << 42);
+               ((notch & 0xFULL) << 38) | ((crisisPower & 0x3ULL) << 42) | ((tenths & 0x3FFULL) << 44);
     }
 
     [[nodiscard]] Hud::Internal::Unpacked Unpack(std::uint64_t a_bits) noexcept
@@ -114,6 +121,7 @@ namespace
         out.timerFrac = static_cast<float>((a_bits >> 28) & 0x3FF) / 1000.0f;
         out.notch = static_cast<std::int32_t>((a_bits >> 38) & 0xF);
         out.crisisPower = static_cast<std::int32_t>((a_bits >> 42) & 0x3);
+        out.timerTenths = static_cast<std::uint16_t>((a_bits >> 44) & 0x3FF);
         return out;
     }
 

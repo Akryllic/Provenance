@@ -13,7 +13,9 @@
 #include <REX/W32/KERNEL32.h>
 
 #include "EmblemAtlas.h"
+#include "FlickCompat.h"
 #include "Hud.h"
+#include "HudVeldun.h"
 #include "RacialsInternal.h"
 #include "Settings.h"
 #include "Theme.h"
@@ -73,7 +75,7 @@ namespace
         { "", EmblemAtlas::Icon::kCount, "None", Rgb(232, 232, 232), Rgb(232, 232, 232) },
         { ICON_GI_STAG_HEAD, EmblemAtlas::Icon::kStagHead, "Mark of the Horn", Rgb(212, 112, 72), Rgb(242, 92, 76) },
         { ICON_GI_FLAME, EmblemAtlas::Icon::kFlame, "Ash-Brand", Rgb(232, 126, 76), Rgb(242, 68, 54) },
-        { ICON_GI_SILENCED, EmblemAtlas::Icon::kSilenced, "Silenced", Rgb(126, 178, 232), Rgb(158, 212, 248) },
+        { ICON_GI_SILENCED, EmblemAtlas::Icon::kSilenced, "Counter-Seal", Rgb(126, 178, 232), Rgb(158, 212, 248) },
         { ICON_GI_CHEMICAL_DROP, EmblemAtlas::Icon::kChemicalDrop, "Corrosive Venom", Rgb(92, 214, 162),
           Rgb(148, 244, 188) },
         { ICON_GI_CRACKED_SHIELD, EmblemAtlas::Icon::kCrackedShield, "Shattered Guard", Rgb(220, 212, 198),
@@ -115,6 +117,7 @@ namespace
         float distScale{ 1.0f };
         float alpha{ 0.0f };
         bool urgent{ false };
+        std::uint8_t remainingTenths{ 0 };
     };
 
     // Game-thread state
@@ -144,7 +147,8 @@ namespace
     }
 
     [[nodiscard]] std::uint64_t PackSlot(TargetOverlay::Kind a_kind, std::uint8_t a_tier, float a_nx, float a_ny,
-                                         float a_timerFrac, float a_distScale, float a_alpha, bool a_urgent)
+                                         float a_timerFrac, float a_distScale, float a_alpha, bool a_urgent,
+                                         float a_remainingSec)
     {
         const auto kindBits = static_cast<std::uint64_t>(a_kind) & 0xFULL;
         const auto tierBits = static_cast<std::uint64_t>(std::min<std::uint8_t>(a_tier, 3)) & 0x3ULL;
@@ -152,12 +156,14 @@ namespace
         const auto yBits = static_cast<std::uint64_t>(std::clamp(a_ny, 0.0f, 1.0f) * 8191.0f + 0.5f) & 0x1FFFULL;
         const auto tBits = static_cast<std::uint64_t>(std::clamp(a_timerFrac, 0.0f, 1.0f) * 1000.0f + 0.5f) & 0x3FFULL;
         const float normDist = std::clamp((a_distScale - PACK_DIST_MIN) / PACK_DIST_SPAN, 0.0f, 1.0f);
-        const auto dBits = static_cast<std::uint64_t>(normDist * 255.0f + 0.5f) & 0xFFULL;
-        const auto aBits = static_cast<std::uint64_t>(std::clamp(a_alpha, 0.0f, 1.0f) * 255.0f + 0.5f) & 0xFFULL;
+        const auto dBits = static_cast<std::uint64_t>(normDist * 63.0f + 0.5f) & 0x3FULL;
+        const auto aBits = static_cast<std::uint64_t>(std::clamp(a_alpha, 0.0f, 1.0f) * 127.0f + 0.5f) & 0x7FULL;
         const auto uBits = static_cast<std::uint64_t>(a_urgent ? 1 : 0);
+        const auto sBits =
+            static_cast<std::uint64_t>(std::clamp(a_remainingSec, 0.0f, 25.5f) * 10.0f + 0.5f) & 0xFFULL;
 
         return kindBits | (tierBits << 4) | (xBits << 6) | (yBits << 19) | (tBits << 32) | (dBits << 42) |
-               (aBits << 50) | (uBits << 58);
+               (aBits << 48) | (uBits << 55) | (sBits << 56);
     }
 
     [[nodiscard]] UnpackedSlot UnpackSlot(std::uint64_t a_bits)
@@ -168,9 +174,10 @@ namespace
         out.nx = static_cast<float>((a_bits >> 6) & 0x1FFFULL) / 8191.0f;
         out.ny = static_cast<float>((a_bits >> 19) & 0x1FFFULL) / 8191.0f;
         out.timerFrac = static_cast<float>((a_bits >> 32) & 0x3FFULL) / 1000.0f;
-        out.distScale = PACK_DIST_MIN + (static_cast<float>((a_bits >> 42) & 0xFFULL) / 255.0f) * PACK_DIST_SPAN;
-        out.alpha = static_cast<float>((a_bits >> 50) & 0xFFULL) / 255.0f;
-        out.urgent = ((a_bits >> 58) & 1ULL) != 0;
+        out.distScale = PACK_DIST_MIN + (static_cast<float>((a_bits >> 42) & 0x3FULL) / 63.0f) * PACK_DIST_SPAN;
+        out.alpha = static_cast<float>((a_bits >> 48) & 0x7FULL) / 127.0f;
+        out.urgent = ((a_bits >> 55) & 1ULL) != 0;
+        out.remainingTenths = static_cast<std::uint8_t>((a_bits >> 56) & 0xFFULL);
         return out;
     }
 
@@ -340,10 +347,34 @@ namespace
                 const Hud::ColorRGB accent = slot.urgent ? vis.urgent : vis.base;
                 const bool isPromoted = slot.urgent || slot.tier >= 3;
 
-                const float radius = 12.0f * u;
+                const float radius = (theme.visualStyle == Theme::VisualStyle::kVeldun ? 11.5f : 12.0f) * u;
                 const float cx = slot.nx * screen.x + totalOffX * posScale;
                 const float cy = slot.ny * screen.y + totalOffY * posScale;
                 const ImVec2 center{ cx, cy };
+
+                if (theme.visualStyle == Theme::VisualStyle::kVeldun) {
+                    Hud::Veldun::TargetMarkArgs markArgs;
+                    markArgs.center = center;
+                    markArgs.radius = radius;
+                    markArgs.u = u;
+                    markArgs.userScale = userScale;
+                    markArgs.distScale = slot.distScale;
+                    markArgs.iconDistScale = iconDistScale;
+                    markArgs.alpha = alpha;
+                    markArgs.timerFrac = slot.timerFrac;
+                    markArgs.remainingTenths = slot.remainingTenths;
+                    markArgs.tier = slot.tier;
+                    markArgs.urgent = slot.urgent;
+                    markArgs.isPromoted = isPromoted;
+                    markArgs.pulse = pulse;
+                    markArgs.placement = placement;
+                    markArgs.emblemIcon = vis.emblemIcon;
+                    markArgs.iconGlyph = vis.icon;
+                    markArgs.label = vis.name;
+                    markArgs.accent = accent;
+                    Hud::Veldun::DrawTargetMark(markArgs);
+                    continue;
+                }
 
                 // Soft outer aura when urgent or at max tier so critical windows catch peripheral vision
                 if (theme.hudGlow && isPromoted) {
@@ -385,13 +416,15 @@ namespace
                 if (!EmblemAtlas::Draw(vis.emblemIcon, center, radius, Rgba(accent, 0.98f * alpha), 0.78f * alpha,
                                        0.65f * u) &&
                     vis.icon && *vis.icon) {
-                    FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kGameIcons), 0.48f * userScale * iconDistScale);
-                    FUCK::PushStyleColor(ImGuiCol_TextShadow, ImVec4(0.0f, 0.0f, 0.0f, 0.88f * alpha));
-                    const ImVec2 glyphSize = FUCK::CalcTextSize(vis.icon);
-                    FUCK::SetCursorScreenPos(ImVec2(cx - glyphSize.x * 0.5f, cy - glyphSize.y * 0.5f));
-                    FUCK::TextColored(Rgba(accent, 0.98f * alpha), "%s", vis.icon);
-                    FUCK::PopStyleColor();
-                    FUCK::PopFont();
+                    if (ImFont* iconFont = FlickCompat::Font(FUCK::Font::kGameIcons)) {
+                        FUCK::PushFontScaled(iconFont, 0.48f * userScale * iconDistScale);
+                        FUCK::PushStyleColor(ImGuiCol_TextShadow, ImVec4(0.0f, 0.0f, 0.0f, 0.88f * alpha));
+                        const ImVec2 glyphSize = FUCK::CalcTextSize(vis.icon);
+                        FUCK::SetCursorScreenPos(ImVec2(cx - glyphSize.x * 0.5f, cy - glyphSize.y * 0.5f));
+                        FUCK::TextColored(Rgba(accent, 0.98f * alpha), "%s", vis.icon);
+                        FUCK::PopStyleColor();
+                        FUCK::PopFont();
+                    }
                 }
 
                 // Tier diamonds above the crest for multi-tier debuffs such as Dunmer Ash-Brand
@@ -578,10 +611,19 @@ namespace TargetOverlay
 
             const bool effectBacked = slot.spell != nullptr || slot.kind == Kind::kKhajiitBleed;
             float timerFrac = -1.0f;
+            float remainingSec = std::max(0.0f, slot.remaining);
             if (slot.kind == Kind::kKhajiitBleed) {
-                timerFrac = Racials::Khajiit::BleedRemainingFraction(actor.get());
+                const auto timing = Racials::Khajiit::BleedTiming(actor.get());
+                timerFrac = timing.fraction;
+                if (timing.fraction >= 0.0f) {
+                    remainingSec = timing.remaining;
+                }
             } else if (slot.spell) {
-                timerFrac = Hub::ActiveEffectRemainingFraction(actor.get(), slot.spell);
+                const auto timing = Hub::ActiveEffectTiming(actor.get(), slot.spell);
+                timerFrac = timing.fraction;
+                if (timing.fraction >= 0.0f) {
+                    remainingSec = timing.remaining;
+                }
             }
 
             if (effectBacked) {
@@ -590,14 +632,16 @@ namespace TargetOverlay
                         slot.Reset();
                         continue;
                     }
-                    timerFrac = std::clamp(slot.remaining / slot.duration, 0.0f, 1.0f);
+                    remainingSec = std::max(0.0f, slot.remaining);
+                    timerFrac = std::clamp(remainingSec / slot.duration, 0.0f, 1.0f);
                 }
             } else {
                 if (slot.remaining <= 0.0f) {
                     slot.Reset();
                     continue;
                 }
-                timerFrac = std::clamp(slot.remaining / slot.duration, 0.0f, 1.0f);
+                remainingSec = std::max(0.0f, slot.remaining);
+                timerFrac = std::clamp(remainingSec / slot.duration, 0.0f, 1.0f);
             }
 
             anyTracked = true;
@@ -633,7 +677,7 @@ namespace TargetOverlay
 
             const bool urgent = timerFrac <= URGENT_THRESHOLD || slot.kind == Kind::kBretonSilence;
             outBank[outCount].store(
-                PackSlot(slot.kind, slot.tier, sx, ny, timerFrac, distScale, alpha, urgent),
+                PackSlot(slot.kind, slot.tier, sx, ny, timerFrac, distScale, alpha, urgent, remainingSec),
                 std::memory_order_relaxed);
             ++outCount;
         }

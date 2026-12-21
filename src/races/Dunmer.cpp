@@ -561,21 +561,23 @@ namespace Racials::Dunmer
         a_out.max = DUNMER_MAX_STACKS;
         a_out.notch = 0;
 
-        if (auto* pyreSpell = Pyre::ActiveSpell(a_player)) {
-            const float pyreRem = Hub::ActiveEffectRemainingFraction(a_player, pyreSpell);
+        const auto pyre = Pyre::ActiveTiming(a_player);
+        if (pyre.fraction >= 0.0f) {
             a_out.crisis = true;
             a_out.crisisPower = Pyre::StokedStacks();
             a_out.lit = true;
-            a_out.ticking = pyreRem >= 0.0f;
-            a_out.timerFrac = pyreRem >= 0.0f ? pyreRem : 1.0f;
+            a_out.ticking = true;
+            a_out.timerFrac = pyre.fraction;
+            a_out.timerSeconds = pyre.remaining;
             return true;
         }
 
-        const float ashRem = Hub::ActiveEffectRemainingFraction(a_player, g_forms.ashBrandBuffSpell);
-        if (ashRem >= 0.0f && g_ashBrandTier > 0) {
+        const auto ash = Hub::ActiveEffectTiming(a_player, g_forms.ashBrandBuffSpell);
+        if (ash.fraction >= 0.0f && g_ashBrandTier > 0) {
             a_out.lit = true;
             a_out.ticking = true;
-            a_out.timerFrac = ashRem;
+            a_out.timerFrac = ash.fraction;
+            a_out.timerSeconds = ash.remaining;
             return true;
         }
 

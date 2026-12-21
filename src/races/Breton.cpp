@@ -624,6 +624,7 @@ namespace Racials::Breton
             a_out.ticking = true;
             const float denom = g_stackTimerMax > 0.0f ? g_stackTimerMax : RIPOSTE_DURATION;
             a_out.timerFrac = std::clamp(g_stackRemaining / denom, 0.0f, 1.0f);
+            a_out.timerSeconds = std::max(0.0f, g_stackRemaining);
         }
         return true;
     }

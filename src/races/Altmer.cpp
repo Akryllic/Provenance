@@ -461,11 +461,12 @@ namespace Racials::Altmer
         a_out.notch = 0;
         a_out.lit = a_out.value >= a_out.max;
 
-        const float convRem = Hub::ActiveEffectRemainingFraction(a_player, g_forms.convergenceSpell);
-        if (convRem >= 0.0f) {
+        const auto conv = Hub::ActiveEffectTiming(a_player, g_forms.convergenceSpell);
+        if (conv.fraction >= 0.0f) {
             a_out.crisis = true;
             a_out.ticking = true;
-            a_out.timerFrac = convRem;
+            a_out.timerFrac = conv.fraction;
+            a_out.timerSeconds = conv.remaining;
         }
         return true;
     }

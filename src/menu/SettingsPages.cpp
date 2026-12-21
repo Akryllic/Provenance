@@ -297,7 +297,7 @@ namespace MenuDetail
                     Hud::SetShowLabel(showLabel);
                 }
                 FUCK::SetTooltip(
-                    "Shows the signature ability name and numeric stack readout in Arcane Nine lettering above the segments.");
+                    "Shows the signature ability name and numeric stack readout above the segments.");
 
                 bool alwaysShow = Hud::AlwaysShow();
                 if (FUCK::Checkbox("Always Show", &alwaysShow)) {

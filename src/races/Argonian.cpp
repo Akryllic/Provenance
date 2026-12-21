@@ -400,11 +400,12 @@ namespace Racials::Argonian
         a_out.notch = 0;
         a_out.lit = a_out.value >= a_out.max;
 
-        const float crisisRem = Hub::ActiveEffectRemainingFraction(a_player, g_forms.crisisPurge);
-        if (crisisRem >= 0.0f) {
+        const auto crisis = Hub::ActiveEffectTiming(a_player, g_forms.crisisPurge);
+        if (crisis.fraction >= 0.0f) {
             a_out.crisis = true;
             a_out.ticking = true;
-            a_out.timerFrac = crisisRem;
+            a_out.timerFrac = crisis.fraction;
+            a_out.timerSeconds = crisis.remaining;
         }
         return true;
     }

@@ -2,11 +2,14 @@
 #include "MenuInternal.h"
 
 #include <algorithm>
+#include <cctype>
 #include <format>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
+#include "FlickCompat.h"
 #include "Hud.h"
 #include "Racials.h"
 
@@ -14,38 +17,128 @@ namespace MenuDetail
 {
     namespace
     {
-        // Status and badge pills share one compact font size so inline and stacked rows line up cleanly
-        [[nodiscard]] ImVec2 MeasurePill(const char* a_text, float a_u)
+        struct MenuChrome
         {
-            FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kBold), 0.48f);
+            bool themed{ false };
+            ImVec4 cardBg{};
+            ImVec4 rowBg{};
+            ImVec4 cardBorder{};
+            ImVec4 rowBorder{};
+            ImVec4 barTrack{};
+            ImVec4 textPrimary{};
+            ImVec4 textMuted{};
+            ImVec4 textNote{};
+            float cardRounding{ 2.0f };
+            float pillRounding{ 2.0f };
+        };
+
+        [[nodiscard]] MenuChrome ResolveChrome(const Theme::ThemeSnapshot& a_theme)
+        {
+            MenuChrome c;
+            c.themed = a_theme.inheritFlickTheme && FlickCompat::HasV9();
+            c.cardBg = a_theme.cardBg;
+            c.rowBg = a_theme.rowBg;
+            c.cardBorder = a_theme.cardBorder;
+            c.rowBorder = a_theme.rowBorder;
+            c.barTrack = a_theme.barTrack;
+            c.textPrimary = a_theme.textPrimary;
+            c.textMuted = a_theme.textMuted;
+            c.textNote = a_theme.textNote;
+            c.cardRounding = a_theme.cardRounding;
+            c.pillRounding = c.themed ? std::min(a_theme.cardRounding, 3.0f) : a_theme.cardRounding;
+
+            if (c.themed) {
+                const ImVec4 winBg = FlickCompat::StyleColor(ImGuiCol_WindowBg, c.cardBg);
+                if (winBg.w > 0.05f) c.cardBg = winBg;
+                const ImVec4 widgetBorder = FlickCompat::ThemeColor(FUCK::ThemeColor::kWidgetBorder, c.cardBorder);
+                if (widgetBorder.w > 0.05f) c.cardBorder = widgetBorder;
+                const ImVec4 tabBorder = FlickCompat::ThemeColor(FUCK::ThemeColor::kTabBorder, c.rowBorder);
+                if (tabBorder.w > 0.05f) c.rowBorder = tabBorder;
+                const ImVec4 headerText = FlickCompat::ThemeColor(FUCK::ThemeColor::kHeaderText, c.textMuted);
+                if (headerText.w > 0.05f) c.textMuted = headerText;
+                const ImVec4 disabledText = FlickCompat::StyleColor(ImGuiCol_TextDisabled, c.textNote);
+                if (disabledText.w > 0.05f) c.textNote = disabledText;
+            }
+            return c;
+        }
+
+        void DrawChromeRect(const ImVec2& a_min, const ImVec2& a_max, const ImVec4& a_fill, const ImVec4& a_border,
+                            float a_rounding, float a_thickness, bool a_themed)
+        {
+            if (a_themed) {
+                FlickCompat::DrawThemedRectFilled(a_min, a_max, a_fill, a_rounding);
+                FlickCompat::DrawThemedRect(a_min, a_max, a_border, a_rounding, a_thickness);
+                return;
+            }
+            FUCK::DrawRectFilled(a_min, a_max, a_fill, a_rounding);
+            FUCK::DrawRect(a_min, a_max, a_border, a_rounding, a_thickness);
+        }
+
+        // Convert forced ALL-CAPS badge copy into clean Title Case when Vel'dun typography is active, preserving short tokens
+        [[nodiscard]] std::string FormatBadgeText(std::string_view a_text, bool a_titleCase)
+        {
+            if (!a_titleCase) {
+                return std::string(a_text);
+            }
+            std::string out;
+            out.reserve(a_text.size());
+            bool wordStart = true;
+            for (std::size_t i = 0; i < a_text.size(); ++i) {
+                const unsigned char ch = static_cast<unsigned char>(a_text[i]);
+                if (std::isalpha(ch)) {
+                    const bool slashAcronym = (i + 1 < a_text.size() && a_text[i + 1] == '/') ||
+                                              (i > 0 && a_text[i - 1] == '/');
+                    const bool tierCode =
+                        wordStart && ch == 'T' && i + 1 < a_text.size() && std::isdigit(static_cast<unsigned char>(a_text[i + 1]));
+                    if (slashAcronym || tierCode || wordStart) {
+                        out.push_back(static_cast<char>(std::toupper(ch)));
+                    } else {
+                        out.push_back(static_cast<char>(std::tolower(ch)));
+                    }
+                    wordStart = false;
+                } else {
+                    out.push_back(static_cast<char>(ch));
+                    wordStart = (ch != '\'');
+                }
+            }
+            return out;
+        }
+
+        // Status and badge pills share one compact font size so inline and stacked rows line up cleanly
+        [[nodiscard]] ImVec2 MeasurePill(const char* a_text, bool a_useFlickFont, float a_u)
+        {
+            FUCK::PushFontScaled(FlickCompat::Font(a_useFlickFont ? FUCK::Font::kBold : FUCK::Font::kRegular), 0.48f);
             const ImVec2 ts = FUCK::CalcTextSize(a_text);
             FUCK::PopFont();
             return { ts.x + 14.0f * a_u, ts.y + 6.0f * a_u };
         }
 
-        void DrawPill(const ImVec2& a_pos, const char* a_text, const ImVec4& a_ink, const ImVec4& a_edge, float a_u)
+        void DrawPill(const ImVec2& a_pos, const char* a_text, const ImVec4& a_ink, const ImVec4& a_edge,
+                      const MenuChrome& a_chrome, float a_u)
         {
             const auto& theme = Theme::Current();
-            const ImVec2 size = MeasurePill(a_text, a_u);
+            const ImVec2 size = MeasurePill(a_text, theme.useFlickFont, a_u);
             const ImVec2 max{ a_pos.x + size.x, a_pos.y + size.y };
-            const float rounding = theme.cardRounding * a_u;
+            const float rounding = a_chrome.pillRounding * a_u;
 
-            FUCK::DrawRectFilled(a_pos, max, ImVec4(a_edge.x, a_edge.y, a_edge.z, theme.pillFillAlpha), rounding);
-            FUCK::DrawRect(a_pos, max, ImVec4(a_edge.x, a_edge.y, a_edge.z, theme.pillEdgeAlpha), rounding, 1.0f);
+            DrawChromeRect(a_pos, max, ImVec4(a_edge.x, a_edge.y, a_edge.z, theme.pillFillAlpha),
+                           ImVec4(a_edge.x, a_edge.y, a_edge.z, theme.pillEdgeAlpha), rounding, 1.0f, a_chrome.themed);
 
-            FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kBold), 0.48f);
+            FUCK::PushFontScaled(FlickCompat::Font(theme.useFlickFont ? FUCK::Font::kBold : FUCK::Font::kRegular),
+                                 0.48f);
             FUCK::SetCursorScreenPos(ImVec2(a_pos.x + 7.0f * a_u, a_pos.y + 3.0f * a_u));
             FUCK::TextColored(a_ink, "%s", a_text);
             FUCK::PopFont();
         }
 
-        void DrawTonePill(const ImVec2& a_pos, const char* a_text, Theme::StatusTone a_tone, float a_u)
+        void DrawTonePill(const ImVec2& a_pos, const char* a_text, Theme::StatusTone a_tone, const MenuChrome& a_chrome,
+                          float a_u)
         {
             const auto& theme = Theme::Current();
-            DrawPill(a_pos, a_text, Theme::ToneInk(theme, a_tone), Theme::ToneEdge(theme, a_tone), a_u);
+            DrawPill(a_pos, a_text, Theme::ToneInk(theme, a_tone), Theme::ToneEdge(theme, a_tone), a_chrome, a_u);
         }
 
-        void DrawHeaderCard(const Card& a_card, float a_u)
+        void DrawHeaderCard(const Card& a_card, const MenuChrome& a_chrome, float a_u)
         {
             const float availW = FUCK::GetContentRegionAvail().x;
             if (availW <= 1.0f) return;
@@ -54,10 +147,10 @@ namespace MenuDetail
             const auto* visual = Hud::VisualForRace(a_card.baseRaceId);
             const ImVec4 accent = visual ? VisualColor(visual->peak) : theme.warnInk;
 
-            const float pad = 12.0f * a_u;
+            const float pad = (a_chrome.themed ? 13.0f : 12.0f) * a_u;
             const float embSize = 44.0f * a_u;
             const float embGap = 12.0f * a_u;
-            const float rounding = theme.cardRounding * a_u;
+            const float rounding = a_chrome.cardRounding * a_u;
             const float rowGap = 5.0f * a_u;
 
             const std::string title =
@@ -65,14 +158,17 @@ namespace MenuDetail
                     ? std::format("{}  |  {}", a_card.raceName, visual->abilityName)
                     : (a_card.raceName.empty() ? std::string("Unknown Bloodline") : a_card.raceName);
 
-            const char* masteryText =
-                !a_card.drawbacksOn ? "DRAWBACKS OFF" : (a_card.masteryOn ? "MASTERY ON" : "MASTERY OFF");
+            const std::string masteryText = FormatBadgeText(
+                !a_card.drawbacksOn ? "DRAWBACKS OFF" : (a_card.masteryOn ? "MASTERY ON" : "MASTERY OFF"),
+                theme.titleCaseLabels);
+            const std::string liveText = FormatBadgeText(a_card.livePillText, theme.titleCaseLabels);
+            const std::string vampText = FormatBadgeText("VAMPIRE", theme.titleCaseLabels);
+
             const Theme::StatusTone masteryTone =
                 (!a_card.drawbacksOn || a_card.masteryOn) ? Theme::StatusTone::kGood : Theme::StatusTone::kWarn;
-            const ImVec2 masteryPill = MeasurePill(masteryText, a_u);
-            const ImVec2 livePill =
-                !a_card.livePillText.empty() ? MeasurePill(a_card.livePillText.c_str(), a_u) : ImVec2{};
-            const ImVec2 vampPill = a_card.isVampire ? MeasurePill("VAMPIRE", a_u) : ImVec2{};
+            const ImVec2 masteryPill = MeasurePill(masteryText.c_str(), theme.useFlickFont, a_u);
+            const ImVec2 livePill = !liveText.empty() ? MeasurePill(liveText.c_str(), theme.useFlickFont, a_u) : ImVec2{};
+            const ImVec2 vampPill = a_card.isVampire ? MeasurePill(vampText.c_str(), theme.useFlickFont, a_u) : ImVec2{};
 
             // Measure every wrapped text block before drawing so the card backdrop fits tightly with no clipping
             const float textLeftOffset = pad + embSize + embGap;
@@ -82,17 +178,19 @@ namespace MenuDetail
             const float titleWrapW =
                 masteryInline ? std::max(40.0f * a_u, fullRightW - masteryPill.x - 10.0f * a_u) : fullRightW;
 
-            FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kBold), 0.68f);
+            ImFont* boldFont = FlickCompat::Font(theme.useFlickFont ? FUCK::Font::kBold : FUCK::Font::kRegular);
+            FUCK::PushFontScaled(boldFont, 0.68f);
             const ImVec2 titleSize = FUCK::CalcTextSize(title.c_str(), nullptr, false, titleWrapW);
             FUCK::PopFont();
 
-            const bool hasBadgeRow = !a_card.livePillText.empty() || a_card.isVampire || !masteryInline;
+            const bool hasBadgeRow = !liveText.empty() || a_card.isVampire || !masteryInline;
             const float badgeRowH =
                 hasBadgeRow ? std::max({ livePill.y, vampPill.y, masteryInline ? 0.0f : masteryPill.y }) : 0.0f;
 
             ImVec2 statsSize{};
             if (!a_card.statsSummary.empty()) {
-                FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.54f);
+                FUCK::PushFontScaled(
+                    FlickCompat::Font(theme.useFlickFont ? FUCK::Font::kLight : FUCK::Font::kRegular), 0.54f);
                 statsSize = FUCK::CalcTextSize(a_card.statsSummary.c_str(), nullptr, false, fullRightW);
                 FUCK::PopFont();
             }
@@ -108,74 +206,76 @@ namespace MenuDetail
             const ImVec2 cardMin = FUCK::GetCursorScreenPos();
             const ImVec2 cardMax{ cardMin.x + availW, cardMin.y + cardH };
 
-            FUCK::DrawRectFilled(cardMin, cardMax, theme.cardBg, rounding);
-            FUCK::DrawRect(cardMin, cardMax, theme.cardBorder, rounding, 1.0f);
+            DrawChromeRect(cardMin, cardMax, a_chrome.cardBg, a_chrome.cardBorder, rounding, 1.0f, a_chrome.themed);
 
             const ImVec2 embMin{ cardMin.x + pad, cardMin.y + (cardH - embSize) * 0.5f };
             const ImVec2 embMax{ embMin.x + embSize, embMin.y + embSize };
-            FUCK::DrawRectFilled(embMin, embMax, theme.rowBg, rounding);
-            FUCK::DrawRect(embMin, embMax, ImVec4(accent.x, accent.y, accent.z, 0.55f), rounding, 1.2f);
+            const ImVec4 embEdge = a_chrome.themed ? a_chrome.rowBorder : ImVec4(accent.x, accent.y, accent.z, 0.55f);
+            DrawChromeRect(embMin, embMax, a_chrome.rowBg, embEdge, a_chrome.pillRounding * a_u, 1.2f, a_chrome.themed);
 
             if (visual) {
                 const ImVec2 embCenter{ embMin.x + embSize * 0.5f, embMin.y + embSize * 0.5f };
                 if (!EmblemAtlas::Draw(visual->emblemIcon, embCenter, embSize * 0.62f, accent) &&
                     visual->iconGlyph && *visual->iconGlyph) {
-                    FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kGameIcons), 0.80f);
-                    const ImVec2 gs = FUCK::CalcTextSize(visual->iconGlyph);
-                    FUCK::SetCursorScreenPos(
-                        ImVec2(embMin.x + (embSize - gs.x) * 0.5f, embMin.y + (embSize - gs.y) * 0.5f));
-                    FUCK::TextColored(accent, "%s", visual->iconGlyph);
-                    FUCK::PopFont();
+                    if (ImFont* iconFont = FlickCompat::Font(FUCK::Font::kGameIcons)) {
+                        FUCK::PushFontScaled(iconFont, 0.80f);
+                        const ImVec2 gs = FUCK::CalcTextSize(visual->iconGlyph);
+                        FUCK::SetCursorScreenPos(
+                            ImVec2(embMin.x + (embSize - gs.x) * 0.5f, embMin.y + (embSize - gs.y) * 0.5f));
+                        FUCK::TextColored(accent, "%s", visual->iconGlyph);
+                        FUCK::PopFont();
+                    }
                 }
             }
 
             const float textX = cardMin.x + textLeftOffset;
             float curY = cardMin.y + (cardH - rightBlockH) * 0.5f;
 
-            FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kBold), 0.68f);
+            FUCK::PushFontScaled(boldFont, 0.68f);
             FUCK::PushTextWrapPos(localLeft + textLeftOffset + titleWrapW);
             FUCK::SetCursorScreenPos(ImVec2(textX, curY + (topRowH - titleSize.y) * 0.5f));
-            FUCK::TextColored(theme.textPrimary, "%s", title.c_str());
+            FUCK::TextColored(a_chrome.textPrimary, "%s", title.c_str());
             FUCK::PopTextWrapPos();
             FUCK::PopFont();
 
             if (masteryInline) {
                 DrawTonePill(ImVec2(cardMax.x - pad - masteryPill.x, curY + (topRowH - masteryPill.y) * 0.5f),
-                             masteryText, masteryTone, a_u);
+                             masteryText.c_str(), masteryTone, a_chrome, a_u);
             }
             curY += topRowH;
 
             if (hasBadgeRow) {
                 curY += rowGap;
                 float pillX = textX;
-                if (!a_card.livePillText.empty()) {
+                if (!liveText.empty()) {
                     const ImVec2 pillPos{ pillX, curY + (badgeRowH - livePill.y) * 0.5f };
                     if (a_card.livePillRgb) {
                         const ImVec4 c = VisualColor(*a_card.livePillRgb);
-                        DrawPill(pillPos, a_card.livePillText.c_str(), c, c, a_u);
+                        DrawPill(pillPos, liveText.c_str(), c, c, a_chrome, a_u);
                     } else {
-                        DrawTonePill(pillPos, a_card.livePillText.c_str(), a_card.livePillTone, a_u);
+                        DrawTonePill(pillPos, liveText.c_str(), a_card.livePillTone, a_chrome, a_u);
                     }
                     pillX += livePill.x + 6.0f * a_u;
                 }
                 if (a_card.isVampire) {
-                    DrawTonePill(ImVec2(pillX, curY + (badgeRowH - vampPill.y) * 0.5f), "VAMPIRE",
-                                 Theme::StatusTone::kBad, a_u);
+                    DrawTonePill(ImVec2(pillX, curY + (badgeRowH - vampPill.y) * 0.5f), vampText.c_str(),
+                                 Theme::StatusTone::kBad, a_chrome, a_u);
                     pillX += vampPill.x + 6.0f * a_u;
                 }
                 if (!masteryInline) {
-                    DrawTonePill(ImVec2(pillX, curY + (badgeRowH - masteryPill.y) * 0.5f), masteryText, masteryTone,
-                                 a_u);
+                    DrawTonePill(ImVec2(pillX, curY + (badgeRowH - masteryPill.y) * 0.5f), masteryText.c_str(),
+                                 masteryTone, a_chrome, a_u);
                 }
                 curY += badgeRowH;
             }
 
             if (!a_card.statsSummary.empty()) {
                 curY += rowGap;
-                FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.54f);
+                FUCK::PushFontScaled(
+                    FlickCompat::Font(theme.useFlickFont ? FUCK::Font::kLight : FUCK::Font::kRegular), 0.54f);
                 FUCK::PushTextWrapPos(localLeft + textLeftOffset + fullRightW);
                 FUCK::SetCursorScreenPos(ImVec2(textX, curY));
-                FUCK::TextColored(theme.textMuted, "%s", a_card.statsSummary.c_str());
+                FUCK::TextColored(a_chrome.textMuted, "%s", a_card.statsSummary.c_str());
                 FUCK::PopTextWrapPos();
                 FUCK::PopFont();
             }
@@ -185,7 +285,7 @@ namespace MenuDetail
             FUCK::Dummy(ImVec2(availW, 8.0f * a_u));
         }
 
-        void DrawLiveStatusStrip(const Card& a_card, float a_u)
+        void DrawLiveStatusStrip(const Card& a_card, const MenuChrome& a_chrome, float a_u)
         {
             const float availW = FUCK::GetContentRegionAvail().x;
             if (availW <= 1.0f) return;
@@ -216,7 +316,7 @@ namespace MenuDetail
                 }
                 rows.emplace_back(std::format("Active Racial Perks: {}", joined), theme.goodInk);
             } else if (a_card.missingPerks.empty()) {
-                rows.emplace_back("Active Racial Perks: none active on this character.", theme.textMuted);
+                rows.emplace_back("Active Racial Perks: none active on this character.", a_chrome.textMuted);
             }
 
             if (!a_card.versatileActive && a_card.baseRaceId == "NordRace") {
@@ -229,7 +329,7 @@ namespace MenuDetail
                         std::format("Sovngarde's Mettle: {} / 5  |  Crisis: {}  |  Thu'um Rekindled: {:.1f}s ({})",
                                     snap.mettleStacks, crisisState, snap.voiceRecovery,
                                     snap.thuumCutThisRecovery ? "Cut used" : "Cut ready"),
-                        theme.textMuted);
+                        a_chrome.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "ArgonianRace") {
                 if (!snap.histSapReady) {
@@ -240,7 +340,7 @@ namespace MenuDetail
                                                  : (snap.histSapCrisisUsedThisFight ? "Spent this fight" : "Ready");
                     rows.emplace_back(
                         std::format("Hist-Sap Surge: {} / 4  |  Hist Purge: {}", snap.histSapStacks, purgeState),
-                        theme.textMuted);
+                        a_chrome.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "HighElfRace") {
                 if (!snap.resonanceReady) {
@@ -252,7 +352,7 @@ namespace MenuDetail
                     rows.emplace_back(std::format("Aetherial Resonance: {} / 5  |  Convergence: {}{}",
                                                   snap.resonanceStacks, convState,
                                                   snap.bloodRitualActive ? "  |  Blood Ritual (Health %)" : ""),
-                                      theme.textMuted);
+                                      a_chrome.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "OrcRace") {
                 if (!snap.oathForgedReady) {
@@ -261,7 +361,7 @@ namespace MenuDetail
                     const char* pariahState = snap.pariahActive ? "Active" : "Inactive";
                     rows.emplace_back(
                         std::format("Oath-Forged: {} / 6  |  Unbroken Pariah: {}", snap.orcStacks, pariahState),
-                        snap.pariahActive ? theme.suppressedInk : theme.textMuted);
+                        snap.pariahActive ? theme.suppressedInk : a_chrome.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "WoodElfRace") {
                 if (!snap.greenPactReady) {
@@ -271,14 +371,14 @@ namespace MenuDetail
                     const char* oathState = (a_card.drawbacksOn && snap.oathBrokenActive) ? "  |  Oath Broken" : "";
                     rows.emplace_back(std::format("Green Pact: {} / 4  |  Mark of the Horn: {}{}", snap.bosmerStacks,
                                                   markState, oathState),
-                                      (a_card.drawbacksOn && snap.oathBrokenActive) ? theme.badInk : theme.textMuted);
+                                      (a_card.drawbacksOn && snap.oathBrokenActive) ? theme.badInk : a_chrome.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "RedguardRace") {
                 const char* stanceState = snap.redguardStance ? "Active" : "Inactive";
                 rows.emplace_back(std::format("Shehai: {} / {} steps{}  |  Stance: {}", snap.shehaiCount,
                                               Racials::Shehai().hits.load(), a_card.shehaiActive ? "  |  Active" : "",
                                               stanceState),
-                                  a_card.shehaiActive ? theme.suppressedInk : theme.textMuted);
+                                  a_card.shehaiActive ? theme.suppressedInk : a_chrome.textMuted);
             } else if (!a_card.versatileActive && a_card.baseRaceId == "DarkElfRace") {
                 if (!snap.cinderEdgeReady) {
                     rows.emplace_back("Cinder-Edge counter missing from AVG configuration.", theme.badInk);
@@ -293,14 +393,14 @@ namespace MenuDetail
                                                  : std::string("Ready");
                     rows.emplace_back(std::format("Cinder-Edge: {} / 3  |  Ash-Brand: {}  |  Veloth's Pyre: {}",
                                                   snap.cinderEdgeStacks, ashState, pyreState),
-                                      theme.textMuted);
+                                      a_chrome.textMuted);
                     rows.emplace_back(
                         "Veloth's Pyre: once per fight when hostile combat damage drops you to or below threshold, "
                         "consumes 0 to 3 Cinder-Edge stacks to erupt in a 13 to 19 ft volcanic shockwave that shoves "
                         "and staggers foes, inflicts Onryo Dread and 3 to 6s terror, burns for 10 to 17.5 Fire/s over 5s, "
                         "grants +40% Fire Resistance for 20s, and ignites matching Ash-Brand on a right-hand blade "
                         "(any weapon under Any Weapon or Any Source momentum).",
-                        theme.textNote);
+                        a_chrome.textNote);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "ImperialRace") {
                 if (!snap.legionReady) {
@@ -312,7 +412,7 @@ namespace MenuDetail
                                                        : std::string("Ready at 5 / 5");
                     rows.emplace_back(std::format("Legion Discipline: {} / 5  |  Counter Window: {}  |  Riposte: {}",
                                                   snap.legionStacks, counterState, rallyState),
-                                      theme.textMuted);
+                                      a_chrome.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "KhajiitRace") {
                 if (!snap.lunarRhythmReady) {
@@ -322,7 +422,7 @@ namespace MenuDetail
                     const char* rollState = snap.rollStrikeWindowActive ? "Open" : "Closed";
                     rows.emplace_back(std::format("Lunar Rhythm: {} / 5  |  Jone's Pounce: {}  |  Roll-Strike: {}",
                                                   snap.lunarRhythmStacks, pounceState, rollState),
-                                      theme.textMuted);
+                                      a_chrome.textMuted);
                 }
             } else if (!a_card.versatileActive && a_card.baseRaceId == "BretonRace") {
                 if (!snap.riposteReady) {
@@ -334,18 +434,19 @@ namespace MenuDetail
                         snap.riposteStacks > 0 ? std::format(" ({:.1f}s)", snap.riposteRemaining) : std::string();
                     rows.emplace_back(std::format("Direnni Riposte: {} / 3{}  |  Counter-Seal: {}  |  Silenced: {}",
                                                   snap.riposteStacks, timerText, sealState, snap.silencedCount),
-                                      theme.textMuted);
+                                      a_chrome.textMuted);
                 }
             }
 
             if (rows.empty()) return;
 
-            const float padX = 12.0f * a_u;
-            const float padY = 8.0f * a_u;
+            const float padX = (a_chrome.themed ? 13.0f : 12.0f) * a_u;
+            const float padY = (a_chrome.themed ? 9.0f : 8.0f) * a_u;
             const float rowGap = 3.0f * a_u;
             const float wrapW = std::max(40.0f * a_u, availW - padX * 2.0f);
 
-            FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.56f);
+            ImFont* bodyFont = FlickCompat::Font(theme.useFlickFont ? FUCK::Font::kMedium : FUCK::Font::kRegular);
+            FUCK::PushFontScaled(bodyFont, 0.56f);
             float totalH = padY * 2.0f;
             std::vector<float> heights;
             heights.reserve(rows.size());
@@ -359,11 +460,10 @@ namespace MenuDetail
             const float localLeft = FUCK::GetCursorPos().x;
             const ImVec2 min = FUCK::GetCursorScreenPos();
             const ImVec2 max{ min.x + availW, min.y + totalH };
-            const float rounding = theme.cardRounding * a_u;
-            FUCK::DrawRectFilled(min, max, theme.rowBg, rounding);
-            FUCK::DrawRect(min, max, theme.rowBorder, rounding, 1.0f);
+            const float rounding = a_chrome.cardRounding * a_u;
+            DrawChromeRect(min, max, a_chrome.rowBg, a_chrome.rowBorder, rounding, 1.0f, a_chrome.themed);
 
-            FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.56f);
+            FUCK::PushFontScaled(bodyFont, 0.56f);
             FUCK::PushTextWrapPos(localLeft + padX + wrapW);
             float y = min.y + padY;
             for (std::size_t i = 0; i < rows.size(); ++i) {
@@ -378,20 +478,21 @@ namespace MenuDetail
             FUCK::Dummy(ImVec2(availW, 10.0f * a_u));
         }
 
-        void DrawDrawbackRow(const CardLine& a_line, float a_u)
+        void DrawDrawbackRow(const CardLine& a_line, const MenuChrome& a_chrome, float a_u)
         {
             const float availW = FUCK::GetContentRegionAvail().x;
             if (availW <= 1.0f) return;
 
             const auto& theme = Theme::Current();
-            const float padX = 12.0f * a_u;
-            const float padY = 9.0f * a_u;
+            const float padX = (a_chrome.themed ? 13.0f : 12.0f) * a_u;
+            const float padY = (a_chrome.themed ? 10.0f : 9.0f) * a_u;
             const float gap = 6.0f * a_u;
-            const float rounding = theme.cardRounding * a_u;
+            const float rounding = a_chrome.cardRounding * a_u;
             const float fullWrapW = std::max(40.0f * a_u, availW - padX * 2.0f);
 
+            const std::string statusText = FormatBadgeText(a_line.status, theme.titleCaseLabels);
             // Stack the status pill above the drawback copy on narrow layouts so long status badges never crush the description
-            const ImVec2 pillSize = MeasurePill(a_line.status.c_str(), a_u);
+            const ImVec2 pillSize = MeasurePill(statusText.c_str(), theme.useFlickFont, a_u);
             const bool pillInline = fullWrapW >= pillSize.x + 140.0f * a_u;
             const float descWrapW = pillInline ? std::max(40.0f * a_u, fullWrapW - pillSize.x - 10.0f * a_u) : fullWrapW;
 
@@ -404,11 +505,13 @@ namespace MenuDetail
                 exitLine += std::format("Overcome by: {}", a_line.overcome);
             }
 
-            FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kMedium), 0.60f);
+            ImFont* labelFont = FlickCompat::Font(theme.useFlickFont ? FUCK::Font::kLight : FUCK::Font::kRegular);
+            ImFont* bodyFont = FlickCompat::Font(theme.useFlickFont ? FUCK::Font::kMedium : FUCK::Font::kRegular);
+            FUCK::PushFontScaled(bodyFont, 0.60f);
             const ImVec2 descSize = FUCK::CalcTextSize(a_line.text.c_str(), nullptr, false, descWrapW);
             FUCK::PopFont();
 
-            FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.54f);
+            FUCK::PushFontScaled(labelFont, 0.54f);
             const ImVec2 exitSize =
                 !exitLine.empty() ? FUCK::CalcTextSize(exitLine.c_str(), nullptr, false, fullWrapW) : ImVec2{};
             const ImVec2 progLabelSize =
@@ -435,26 +538,25 @@ namespace MenuDetail
             const ImVec2 cardMin = FUCK::GetCursorScreenPos();
             const ImVec2 cardMax{ cardMin.x + availW, cardMin.y + cardH };
 
-            FUCK::DrawRectFilled(cardMin, cardMax, theme.rowBg, rounding);
-            FUCK::DrawRect(cardMin, cardMax, theme.rowBorder, rounding, 1.0f);
+            DrawChromeRect(cardMin, cardMax, a_chrome.rowBg, a_chrome.rowBorder, rounding, 1.0f, a_chrome.themed);
 
             float curY = cardMin.y + padY;
             if (pillInline) {
-                FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kMedium), 0.60f);
+                FUCK::PushFontScaled(bodyFont, 0.60f);
                 FUCK::PushTextWrapPos(localLeft + padX + descWrapW);
                 FUCK::SetCursorScreenPos(ImVec2(cardMin.x + padX, curY + (topRowH - descSize.y) * 0.5f));
-                FUCK::TextColored(theme.textPrimary, "%s", a_line.text.c_str());
+                FUCK::TextColored(a_chrome.textPrimary, "%s", a_line.text.c_str());
                 FUCK::PopTextWrapPos();
                 FUCK::PopFont();
 
                 DrawTonePill(ImVec2(cardMax.x - padX - pillSize.x, curY + (topRowH - pillSize.y) * 0.5f),
-                             a_line.status.c_str(), a_line.tone, a_u);
+                             statusText.c_str(), a_line.tone, a_chrome, a_u);
             } else {
-                DrawTonePill(ImVec2(cardMin.x + padX, curY), a_line.status.c_str(), a_line.tone, a_u);
-                FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kMedium), 0.60f);
+                DrawTonePill(ImVec2(cardMin.x + padX, curY), statusText.c_str(), a_line.tone, a_chrome, a_u);
+                FUCK::PushFontScaled(bodyFont, 0.60f);
                 FUCK::PushTextWrapPos(localLeft + padX + descWrapW);
                 FUCK::SetCursorScreenPos(ImVec2(cardMin.x + padX, curY + pillSize.y + gap));
-                FUCK::TextColored(theme.textPrimary, "%s", a_line.text.c_str());
+                FUCK::TextColored(a_chrome.textPrimary, "%s", a_line.text.c_str());
                 FUCK::PopTextWrapPos();
                 FUCK::PopFont();
             }
@@ -462,10 +564,10 @@ namespace MenuDetail
 
             if (exitSize.y > 0.0f) {
                 curY += gap;
-                FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.54f);
+                FUCK::PushFontScaled(labelFont, 0.54f);
                 FUCK::PushTextWrapPos(localLeft + padX + fullWrapW);
                 FUCK::SetCursorScreenPos(ImVec2(cardMin.x + padX, curY));
-                FUCK::TextColored(theme.textMuted, "%s", exitLine.c_str());
+                FUCK::TextColored(a_chrome.textMuted, "%s", exitLine.c_str());
                 FUCK::PopTextWrapPos();
                 FUCK::PopFont();
                 curY += exitSize.y;
@@ -477,9 +579,9 @@ namespace MenuDetail
                 const float barW =
                     barInline ? std::max(20.0f * a_u, fullWrapW - progLabelSize.x - 12.0f * a_u) : fullWrapW;
                 const float barY = barInline ? (curY + (barRowH - barTrackH) * 0.5f) : curY;
-                const float barRound = std::min(1.0f, theme.cardRounding) * a_u;
+                const float barRound = a_chrome.themed ? 0.0f : (std::min(1.0f, theme.cardRounding) * a_u);
 
-                FUCK::DrawRectFilled(ImVec2(barX, barY), ImVec2(barX + barW, barY + barTrackH), theme.barTrack,
+                FUCK::DrawRectFilled(ImVec2(barX, barY), ImVec2(barX + barW, barY + barTrackH), a_chrome.barTrack,
                                      barRound);
                 const float frac = std::clamp(a_line.progress, 0.0f, 1.0f);
                 if (frac > 0.0f) {
@@ -487,25 +589,29 @@ namespace MenuDetail
                     FUCK::DrawRectFilled(ImVec2(barX, barY), ImVec2(barX + std::min(barW, fillW), barY + barTrackH),
                                          Theme::ToneInk(theme, a_line.tone), barRound);
                 }
+                if (a_chrome.themed) {
+                    FUCK::DrawRect(ImVec2(barX, barY), ImVec2(barX + barW, barY + barTrackH), a_chrome.rowBorder, 0.0f,
+                                   1.0f);
+                }
 
-                FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.54f);
+                FUCK::PushFontScaled(labelFont, 0.54f);
                 if (barInline) {
                     FUCK::SetCursorScreenPos(
                         ImVec2(cardMax.x - padX - progLabelSize.x, curY + (barRowH - progLabelSize.y) * 0.5f));
                 } else {
                     FUCK::SetCursorScreenPos(ImVec2(barX, curY + barTrackH + 4.0f * a_u));
                 }
-                FUCK::TextColored(theme.textMuted, "%s", a_line.progressLabel.c_str());
+                FUCK::TextColored(a_chrome.textMuted, "%s", a_line.progressLabel.c_str());
                 FUCK::PopFont();
                 curY += barRowH;
             }
 
             if (noteSize.y > 0.0f) {
                 curY += gap;
-                FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kRegular), 0.52f);
+                FUCK::PushFontScaled(labelFont, 0.52f);
                 FUCK::PushTextWrapPos(localLeft + padX + fullWrapW);
                 FUCK::SetCursorScreenPos(ImVec2(cardMin.x + padX, curY));
-                FUCK::TextColored(theme.textNote, "%s", a_line.note.c_str());
+                FUCK::TextColored(a_chrome.textNote, "%s", a_line.note.c_str());
                 FUCK::PopTextWrapPos();
                 FUCK::PopFont();
             }
@@ -514,17 +620,19 @@ namespace MenuDetail
             FUCK::Dummy(ImVec2(availW, 6.0f * a_u));
         }
 
-        void DrawDrawbackCard(const Card& a_card, float a_u)
+        void DrawDrawbackCard(const Card& a_card, const MenuChrome& a_chrome, float a_u)
         {
             const float availW = FUCK::GetContentRegionAvail().x;
             if (availW <= 1.0f) return;
 
+            const auto& theme = Theme::Current();
             // Show which mastery exit set drives the cards so a user missing a perk-overhaul patch sees why vanilla gates appear
             const bool isBosmer = a_card.baseRaceId == "WoodElfRace";
             const bool missingAdamantPatch = a_card.adamantActive && !a_card.adamantPatchActive;
             const bool missingH2HPatch =
                 a_card.adamantPatchActive && a_card.handToHandActive && !a_card.handToHandPatchActive && isBosmer;
-            const char* heading = "RACIAL DRAWBACKS & EARNED MASTERY";
+            const char* heading =
+                theme.titleCaseLabels ? "Racial Drawbacks & Earned Mastery" : "RACIAL DRAWBACKS & EARNED MASTERY";
             const char* sourceTag =
                 a_card.poePatchActive                                         ? "Paths of Empyrean Patch Active"
                 : (a_card.adamantPatchActive && a_card.handToHandPatchActive) ? "Adamant + Hand to Hand Patches Active"
@@ -534,14 +642,14 @@ namespace MenuDetail
                 : a_card.adamantPatchActive                                   ? "Adamant Patch Active"
                 : a_card.poeActive                                            ? "Paths of Empyrean (Patch Not Loaded)"
                                                                               : "Mastery Exits";
-            const auto& theme = Theme::Current();
             const ImVec4 tagColor =
                 (missingAdamantPatch || missingH2HPatch)                              ? theme.warnInk
                 : (a_card.poePatchActive || a_card.adamantPatchActive)                ? theme.suppressedInk
                 : a_card.poeActive                                                    ? theme.warnInk
-                                                                                      : theme.textMuted;
+                                                                                      : a_chrome.textMuted;
 
-            FUCK::PushFontScaled(FUCK::GetFont(FUCK::Font::kBold), 0.52f);
+            FUCK::PushFontScaled(FlickCompat::Font(theme.useFlickFont ? FUCK::Font::kBold : FUCK::Font::kRegular),
+                                 0.52f);
             const ImVec2 headSize = FUCK::CalcTextSize(heading);
             const ImVec2 tagSize = FUCK::CalcTextSize(sourceTag, nullptr, false, availW);
             const ImVec2 headOrigin = FUCK::GetCursorScreenPos();
@@ -549,7 +657,7 @@ namespace MenuDetail
             const float headH = tagInline ? std::max(headSize.y, tagSize.y) : (headSize.y + 3.0f * a_u + tagSize.y);
 
             FUCK::SetCursorScreenPos(headOrigin);
-            FUCK::TextColored(theme.textMuted, "%s", heading);
+            FUCK::TextColored(a_chrome.textMuted, "%s", heading);
             if (tagInline) {
                 FUCK::SetCursorScreenPos(ImVec2(headOrigin.x + availW - tagSize.x, headOrigin.y));
                 FUCK::TextColored(tagColor, "%s", sourceTag);
@@ -580,7 +688,7 @@ namespace MenuDetail
             }
 
             for (const auto& line : a_card.lines) {
-                DrawDrawbackRow(line, a_u);
+                DrawDrawbackRow(line, a_chrome, a_u);
             }
         }
 
@@ -604,9 +712,10 @@ namespace MenuDetail
                 }
 
                 const float u = FUCK::UIScale(1.0f);
-                DrawHeaderCard(card, u);
-                DrawLiveStatusStrip(card, u);
-                DrawDrawbackCard(card, u);
+                const MenuChrome chrome = ResolveChrome(Theme::Current());
+                DrawHeaderCard(card, chrome, u);
+                DrawLiveStatusStrip(card, chrome, u);
+                DrawDrawbackCard(card, chrome, u);
             }
         };
 

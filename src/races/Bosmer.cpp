@@ -235,12 +235,18 @@ namespace Racials::Bosmer
         a_out.max = BOSMER_MAX_STACKS;
         a_out.lit = a_out.value >= a_out.max;
 
-        if (auto marked = LiveMarkedTarget()) {
-            const float rem = Hub::ActiveEffectRemainingFraction(marked.get(), g_forms.markSpell);
-            if (rem >= 0.0f) {
+        if (g_forms.markSpell) {
+            auto marked = g_markedTarget.get();
+            const auto mark = (marked && !marked->IsDead())
+                                  ? Hub::ActiveEffectTiming(marked.get(), g_forms.markSpell)
+                                  : Hub::EffectTiming{};
+            if (mark.fraction >= 0.0f) {
                 a_out.crisis = true;
                 a_out.ticking = true;
-                a_out.timerFrac = rem;
+                a_out.timerFrac = mark.fraction;
+                a_out.timerSeconds = mark.remaining;
+            } else if (g_markedTarget) {
+                g_markedTarget.reset();
             }
         }
         return true;

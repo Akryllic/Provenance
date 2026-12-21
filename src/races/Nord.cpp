@@ -250,11 +250,12 @@ namespace Racials::Nord
         a_out.notch = Racials::METTLE_SHAKE_OFF;
         a_out.lit = a_out.value >= a_out.max;
 
-        const float crisisRem = Hub::ActiveEffectRemainingFraction(a_player, g_forms.crisis);
-        if (crisisRem >= 0.0f) {
+        const auto crisis = Hub::ActiveEffectTiming(a_player, g_forms.crisis);
+        if (crisis.fraction >= 0.0f) {
             a_out.crisis = true;
             a_out.ticking = true;
-            a_out.timerFrac = crisisRem;
+            a_out.timerFrac = crisis.fraction;
+            a_out.timerSeconds = crisis.remaining;
         }
         return true;
     }

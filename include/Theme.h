@@ -1,9 +1,17 @@
 #pragma once
 
+#include <cstdint>
+
 #include <imgui.h>
 
 namespace Theme
 {
+    enum class VisualStyle : std::int32_t
+    {
+        kArcane = 0,
+        kVeldun = 1,
+    };
+
     enum class StatusTone
     {
         kGood,
@@ -23,6 +31,11 @@ namespace Theme
 
     struct ThemeSnapshot
     {
+        VisualStyle visualStyle{ VisualStyle::kArcane };
+        bool useFlickFont{ false };
+        bool titleCaseLabels{ false };
+        bool framelessHud{ false };
+        bool inheritFlickTheme{ false };
         bool hudGlow{ true };
         float cardRounding{ 2.0f };
         float pillFillAlpha{ 0.16f };
@@ -56,6 +69,9 @@ namespace Theme
         ImVec4 hudSegEmptyBorder{ 0.824f, 0.808f, 0.769f, 0.34f };
         ImVec4 hudNotchIdle{ 0.855f, 0.839f, 0.800f, 0.40f };
         ImVec4 hudTimerTrack{ 1.0f, 1.0f, 1.0f, 0.14f };
+        ImVec4 hudAccent{ 0.918f, 0.894f, 0.863f, 1.0f };
+        ImVec4 hudTrackBg{ 0.094f, 0.086f, 0.125f, 0.92f };
+        ImVec4 hudTextShadow{ 0.0f, 0.0f, 0.0f, 0.82f };
 
         ImVec4 overlayPlate{ 0.047f, 0.055f, 0.071f, 0.88f };
         ImVec4 overlayHalo{ 0.015f, 0.020f, 0.028f, 0.60f };

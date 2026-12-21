@@ -360,11 +360,12 @@ namespace Racials::Orsimer
         a_out.max = ORC_MAX_STACKS;
         a_out.lit = a_out.value >= a_out.max;
 
-        const float pariahRem = Hub::ActiveEffectRemainingFraction(a_player, g_forms.pariahSpell);
-        if (pariahRem >= 0.0f) {
+        const auto pariah = Hub::ActiveEffectTiming(a_player, g_forms.pariahSpell);
+        if (pariah.fraction >= 0.0f) {
             a_out.crisis = true;
             a_out.ticking = true;
-            a_out.timerFrac = pariahRem;
+            a_out.timerFrac = pariah.fraction;
+            a_out.timerSeconds = pariah.remaining;
         }
         return true;
     }
