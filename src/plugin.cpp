@@ -39,6 +39,7 @@ namespace
             break;
 
         case SKSE::MessagingInterface::kPreLoadGame:
+            GreenPact::OnPreLoadGame();
             GreenPact::OnGameLoaded();
             Vfx::OnPreLoadGame();
             Racials::OnPreLoadGame();
@@ -48,6 +49,7 @@ namespace
         case SKSE::MessagingInterface::kPostLoadGame:
             // SKSE passes the kPostLoadGame success flag as the pointer value itself, nullptr on failure (ianpatt/skse64/skse64/Hooks_SaveLoad.cpp:51, CommonLibSSE-NG/include/SKSE/Interfaces.h:454)
             if (!a_message->data) {
+                GreenPact::OnPreLoadGame();
                 GreenPact::OnGameLoaded();
                 Vfx::OnPreLoadGame();
                 Racials::OnPreLoadGame();
@@ -60,10 +62,12 @@ namespace
             if (Settings::ForceSettingsOnLoad()) {
                 Menu::ApplyDefaults();
             }
+            GreenPact::OnPostLoadExistingSave();
             break;
 
         // The setting globals are saved with the game, so a new character has to get the INI's values here
         case SKSE::MessagingInterface::kNewGame:
+            GreenPact::OnPreLoadGame();
             GreenPact::OnGameLoaded();
             Vfx::OnGameLoaded();
             Racials::ResolveExtraValues();

@@ -93,4 +93,5 @@ namespace Vfx
     void PlayBosmerMark(RE::Actor* a_victim, bool a_defer = false);
     void PlayBosmerPactShot(RE::Actor* a_victim, bool a_defer = false);
     void PlayBosmerPounce(RE::Actor* a_victim, bool a_defer = false);
+    void PlayBosmerOathBroken(RE::Actor* a_player, bool a_defer = false);
 }

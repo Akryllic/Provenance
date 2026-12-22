@@ -203,21 +203,30 @@ namespace Racials::Bosmer
         auto* potion = a_equip.base->As<RE::AlchemyItem>();
         if (!potion || !potion->IsFood()) return;
 
-        // You can't refuse food after it's eaten, so the penalty always fires
-        // The message goes through GreenPact so eating and harvesting share one message and its cooldown
-        if (g_forms.veggieFoods && g_forms.veggieFoods->HasForm(potion) &&
-            Hub::HasPerk(a_equip.actor, g_forms.perk) && Menu::RacialNegativesEnabled() &&
-            GreenPact::CurrentMode() != GreenPact::Mode::kOff) {
-            GreenPact::NotifyOathBroken();
-            OwnCastGuard guard;
-            Hub::CastOn(g_forms.oathPenaltySpell, a_equip.actor, a_equip.actor);
-            Hub::MarkHudDirty();
-            logger::debug("power: Green Pact broken by eating {}", potion->GetName());
+        if (!Hub::HasPerk(a_equip.actor, g_forms.perk) || !Menu::RacialNegativesEnabled() ||
+            GreenPact::CurrentMode() == GreenPact::Mode::kOff) {
+            return;
         }
+
+        // You can't refuse food after it's eaten, so the penalty always fires on forbidden plant foods
+        if (g_forms.veggieFoods && g_forms.veggieFoods->HasForm(potion)) {
+            {
+                OwnCastGuard guard;
+                Hub::CastOn(g_forms.oathPenaltySpell, a_equip.actor, a_equip.actor);
+            }
+            const char* name = potion->GetName();
+            GreenPact::RecordViolation(a_equip.actor, potion->GetFormID(), name ? name : "Forbidden Food", true);
+            Hub::MarkHudDirty();
+            logger::debug("power: Green Pact broken by eating {}", name ? name : "<unnamed>");
+            return;
+        }
+
+        GreenPact::RecordAllowedFood(a_equip.actor, potion);
     }
 
     void ClearOathPenalty()
     {
+        GreenPact::OnOathPenaltyCleared();
         if (auto* player = Hub::Player(); player && g_forms.oathPenaltySpell) {
             Hub::DispelEffectsFrom(player, g_forms.oathPenaltySpell);
             Hub::MarkHudDirty();

@@ -40,6 +40,7 @@ namespace
 
     Config g_config;
     std::atomic<GreenPact::Mode> g_mode{ GreenPact::Mode::kBlock };
+    std::atomic<bool> g_castPenaltySpell{ false };
 
     struct Forms
     {
@@ -53,6 +54,8 @@ namespace
         RE::BGSKeyword* greenPactKeyword{ nullptr };
         RE::BGSMessage* oathBrokenMsg{ nullptr };
         RE::SpellItem* penaltySpell{ nullptr };
+        RE::TESObjectBOOK* introBook{ nullptr };
+        RE::TESGlobal* introShownGlobal{ nullptr };
     };
 
     Forms g_forms;
@@ -60,7 +63,6 @@ namespace
     std::unordered_set<const RE::TESBoundObject*> g_extraForbiddenProduce;
     std::string g_messageText{ FALLBACK_MESSAGE };
     std::atomic<bool> g_ready{ false };
-    std::atomic<bool> g_cachedOathActive{ false };
 
     // Reads the [GreenPact] section itself with the shared IniText helpers, only the mode comes through Settings
     // This project doesn't pull in an INI library
@@ -227,7 +229,7 @@ namespace GreenPact::Internal
 
     bool CastPenaltySpell() noexcept
     {
-        return g_config.castPenaltySpell;
+        return g_castPenaltySpell.load(std::memory_order_relaxed);
     }
 
     float NotifyCooldown() noexcept
@@ -238,6 +240,16 @@ namespace GreenPact::Internal
     RE::SpellItem* PenaltySpell() noexcept
     {
         return g_forms.penaltySpell;
+    }
+
+    RE::TESObjectBOOK* IntroBook() noexcept
+    {
+        return g_forms.introBook;
+    }
+
+    RE::TESGlobal* IntroShownGlobal() noexcept
+    {
+        return g_forms.introShownGlobal;
     }
 
     const std::string& MessageText() noexcept
@@ -266,6 +278,7 @@ namespace GreenPact::Internal
         mixList(g_forms.forbiddenPlants);
         mixList(g_forms.forbiddenTrees);
         mixList(g_forms.forbiddenIngredients);
+        mixList(g_forms.veggieFoods);
         if (g_config.useChoppableTreeList) {
             mixList(g_forms.choppableTrees);
         }
@@ -374,6 +387,26 @@ namespace GreenPact
         g_mode.store(a_mode, std::memory_order_relaxed);
     }
 
+    bool CastPenaltySpell() noexcept
+    {
+        return g_castPenaltySpell.load(std::memory_order_relaxed);
+    }
+
+    void SetCastPenaltySpell(bool a_enabled, bool a_persist)
+    {
+        g_castPenaltySpell.store(a_enabled, std::memory_order_relaxed);
+        if (a_persist) {
+            Settings::WriteKey("GreenPact", "bCastPenaltySpell",
+                               std::format("bCastPenaltySpell = {}", a_enabled ? 1 : 0));
+            logger::info("Menu: bCastPenaltySpell = {}", a_enabled ? 1 : 0);
+        }
+    }
+
+    bool IsForbiddenFood(const RE::AlchemyItem* a_item)
+    {
+        return a_item && a_item->IsFood() && InList(g_forms.veggieFoods, a_item);
+    }
+
     std::string DescribeTarget(RE::TESObjectREFR* a_ref)
     {
         if (!g_ready) {
@@ -440,6 +473,7 @@ namespace GreenPact
     void LoadSettings()
     {
         g_config = {};
+        g_castPenaltySpell.store(g_config.castPenaltySpell, std::memory_order_relaxed);
         g_extraForbidden.clear();
         Internal::ClearCrosshairCache();
         const int modeInt = std::clamp(static_cast<int>(Settings::GetSetting("GreenPactMode", 0.0f)), 0, 2);
@@ -480,6 +514,7 @@ namespace GreenPact
                 g_config.useChoppableTreeList = ParseBool(value, g_config.useChoppableTreeList);
             } else if (key == "bcastpenaltyspell") {
                 g_config.castPenaltySpell = ParseBool(value, g_config.castPenaltySpell);
+                g_castPenaltySpell.store(g_config.castPenaltySpell, std::memory_order_relaxed);
             } else if (key == "fnotifycooldown") {
                 g_config.notifyCooldown = ParseFloat(value, g_config.notifyCooldown);
             } else if (key == "extraforbiddenforms") {
@@ -515,6 +550,10 @@ namespace GreenPact
         g_forms.oathBrokenMsg = ResolveForm<RE::BGSMessage>("Apo_Prov_Bosmer_OathBrokenMsg", 0xD0B, AB_PLUGIN, true);
         g_forms.penaltySpell =
             ResolveForm<RE::SpellItem>("Apo_Prov_Bosmer_OathPenaltySpell", 0xD08, AB_PLUGIN, true);
+        g_forms.introBook =
+            ResolveForm<RE::TESObjectBOOK>("Apo_Prov_Bosmer_GreenPactBook", 0xD11, AB_PLUGIN, true);
+        g_forms.introShownGlobal =
+            ResolveForm<RE::TESGlobal>("Apo_Prov_Bosmer_GreenPactIntroShown", 0xD12, AB_PLUGIN, true);
 
         // Resolved optionally so _ResourcePack.esl stays safe on 1.5.97 and works without po3_Tweaks on AE
         if (auto* aloe = ResolveForm<RE::TESBoundObject>("RP_AloeVeraLeaves01", 0xD0, "_ResourcePack.esl", true)) {
@@ -559,42 +598,4 @@ namespace GreenPact
             g_forms.choppableTrees ? g_forms.choppableTrees->forms.size() : 0, g_extraForbidden.size(),
             g_extraForbiddenProduce.size(), g_messageText);
     }
-}
-
-extern "C" __declspec(dllexport) bool __cdecl Provenance_IsGreenPactForbidden(RE::TESObjectREFR* a_ref) noexcept
-{
-    if (!a_ref || !g_ready || g_mode.load(std::memory_order_relaxed) != GreenPact::Mode::kBlock ||
-        !Menu::RacialNegativesEnabled()) {
-        return false;
-    }
-
-    if (!GreenPact::Internal::GetOathBoundActor(RE::PlayerCharacter::GetSingleton())) {
-        return false;
-    }
-
-    if (GreenPact::Internal::WouldRefuseRef(a_ref)) {
-        return true;
-    }
-
-    const auto* base = a_ref->GetBaseObject();
-    const auto* alchemy = base ? base->As<RE::AlchemyItem>() : nullptr;
-    return alchemy && alchemy->IsFood() && InList(g_forms.veggieFoods, alchemy);
-}
-
-extern "C" __declspec(dllexport) bool __cdecl Provenance_IsGreenPactActive() noexcept
-{
-    if (!g_ready.load(std::memory_order_acquire) || g_mode.load(std::memory_order_relaxed) == GreenPact::Mode::kOff) {
-        return false;
-    }
-    if (!Racials::Internal::OnMainThread()) {
-        return g_cachedOathActive.load(std::memory_order_acquire);
-    }
-    if (!Racials::Internal::InActiveGame() || !Menu::RacialNegativesEnabled()) {
-        g_cachedOathActive.store(false, std::memory_order_release);
-        return false;
-    }
-
-    const bool active = GreenPact::Internal::GetOathBoundActor(RE::PlayerCharacter::GetSingleton()) != nullptr;
-    g_cachedOathActive.store(active, std::memory_order_release);
-    return active;
 }

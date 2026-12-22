@@ -1,4 +1,5 @@
 #include "PCH.h"
+#include "GreenPact.h"
 #include "RacialSinks.h"
 #include "RacialsInternal.h"
 #include "TargetOverlay.h"
@@ -44,76 +45,6 @@ namespace
         if (a_weapon->IsBow() || a_weapon->IsCrossbow()) return true;
         auto* kw = Hub::WeapTypeBow();
         return kw && a_weapon->HasKeyword(kw);
-    }
-
-    // Any Source gains reach every race after its own handler has run, behind one shared quarter-second gap.
-    // A normal gain or spend on the same event already started that gap, which is what keeps a discharge from re-adding a stack.
-    void DispatchAnySource(const Hub::AnySourceContext& a_ctx)
-    {
-        // Dunmer Ash-Brand sears on subsequent casts run outside the stack-gain gap so a close-range Fire cast that just built a stack still sears
-        Racials::Dunmer::TryAnySourceAshBrandSear(a_ctx);
-
-        if (!Hub::AnySourceGainReady()) {
-            return;
-        }
-        bool acted = false;
-        acted = Racials::Nord::OnAnySource(a_ctx) || acted;
-        acted = Racials::Argonian::OnAnySource(a_ctx) || acted;
-        acted = Racials::Altmer::OnAnySource(a_ctx) || acted;
-        acted = Racials::Dunmer::OnAnySource(a_ctx) || acted;
-        acted = Racials::Imperial::OnAnySource(a_ctx) || acted;
-        acted = Racials::Khajiit::OnAnySource(a_ctx) || acted;
-        acted = Racials::Breton::OnAnySource(a_ctx) || acted;
-        acted = Racials::Orsimer::OnAnySource(a_ctx) || acted;
-        acted = Racials::Redguard::OnAnySource(a_ctx) || acted;
-        acted = Racials::Bosmer::OnAnySource(a_ctx) || acted;
-        if (acted) {
-            Hub::NoteMomentumChange();
-        }
-    }
-
-    // Weapon swings and bashes count as attacks, staves and hostile spells count as magic, and our own procs never count
-    void OfferHitToAnySource(const Hub::HitContext& a_hit)
-    {
-        Hub::AnySourceContext any;
-        any.player = a_hit.aggressor;
-        any.victim = a_hit.victim;
-        any.bashed = a_hit.bashed;
-        any.bowHit = a_hit.bowHit;
-        any.meleeWeaponHit = a_hit.meleeWeaponHit;
-        any.powerAttack = a_hit.powerAttack;
-
-        if (a_hit.weapon && a_hit.weapon->IsStaff() && !a_hit.bashed) {
-            // A healing or buff staff on an ally is not an attack
-            auto* enchantment = a_hit.weapon->formEnchanting;
-            if (!enchantment || !enchantment->IsHostile()) {
-                return;
-            }
-            any.magic = true;
-            any.magicItem = enchantment;
-        } else if (a_hit.weapon || a_hit.bashed) {
-            any.weapon = a_hit.weapon;
-        } else {
-            auto* magic = a_hit.source ? a_hit.source->As<RE::MagicItem>() : nullptr;
-            if (!magic || !magic->IsHostile() || Hub::IsOwnForm(magic)) {
-                return;
-            }
-            any.magic = true;
-            any.magicItem = magic;
-        }
-        DispatchAnySource(any);
-    }
-
-    // Only the hit log uses this, to show what kind of form a hit's source is
-    [[nodiscard]] const char* SourceKind(RE::TESForm* a_form)
-    {
-        if (!a_form) return "none";
-        if (a_form->As<RE::TESObjectWEAP>()) return "weapon";
-        if (a_form->As<RE::TESAmmo>()) return "ammo";
-        if (a_form->As<RE::SpellItem>()) return "spell";
-        if (a_form->As<RE::EnchantmentItem>()) return "enchantment";
-        if (a_form->As<RE::BGSExplosion>()) return "explosion";
-        return "other";
     }
 
     [[nodiscard]] bool TagLooksLikeDodge(const RE::BSFixedString& a_tag)
@@ -341,7 +272,7 @@ namespace
                 if (byPlayer && (g_hitLogRemaining > 0 || spdlog::should_log(spdlog::level::debug))) {
                     const auto line = std::format(
                         "hit: source {:08X} {} \"{}\" | projectile {:08X} | victim {:08X} \"{}\" live={} | melee={} bow={} bash={} power={} sneak={} blocked={}",
-                        a_event->source, SourceKind(source), source ? source->GetName() : "", a_event->projectile,
+                        a_event->source, Hub::SourceKind(source), source ? source->GetName() : "", a_event->projectile,
                         victim ? victim->GetFormID() : 0, Hub::Who(victim), hit.liveVictim,
                         hit.meleeWeaponHit, hit.bowHit, hit.bashed, hit.powerAttack, hit.sneakAttack, blocked);
                     if (g_hitLogRemaining > 0) {
@@ -364,7 +295,7 @@ namespace
                     Racials::Redguard::OnHitDealt(hit);
                     Racials::Bosmer::OnHitDealt(hit);
                     if (hit.liveVictim && Hub::AnySourceMode()) {
-                        OfferHitToAnySource(hit);
+                        Hub::OfferHitToAnySource(hit);
                     }
                 } else {
                     Racials::Nord::OnHitDealt(hit);
@@ -421,6 +352,9 @@ namespace
             } else if (!a_event->opening && (a_event->menuName == RE::RaceSexMenu::MENU_NAME ||
                                              a_event->menuName == RE::Console::MENU_NAME)) {
                 Hub::OnPlayerStateMenuClosed();
+                if (a_event->menuName == RE::RaceSexMenu::MENU_NAME) {
+                    GreenPact::OnRaceSexMenuClosed();
+                }
             }
 
             return RE::BSEventNotifyControl::kContinue;
@@ -612,7 +546,7 @@ namespace
                         any.victim = targetRef.get();
                         any.effect = effect;
                         any.magic = true;
-                        DispatchAnySource(any);
+                        Hub::DispatchAnySource(any);
                     });
                 }
             }

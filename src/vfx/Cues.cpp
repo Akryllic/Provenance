@@ -566,4 +566,14 @@ namespace Vfx
             PlaySpatialSound(a_actor, Forms().axeLargeFleshSnd, 0.85f);
         });
     }
+
+    void PlayBosmerOathBroken(RE::Actor* a_player, bool a_defer)
+    {
+        if (!ModeAllows(Mode::kMinimal) || !AudioEnabled()) {
+            return;
+        }
+        Dispatch(a_player, a_defer, [](RE::Actor* a_actor) {
+            PlaySpatialSound(a_actor, Forms().dismaySnd, 0.50f);
+        });
+    }
 }

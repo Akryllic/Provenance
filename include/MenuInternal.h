@@ -11,6 +11,7 @@
 
 #include <FUCK_API.h>
 
+#include "GreenPactLedger.h"
 #include "Hud.h"
 #include "Racials.h"
 #include "Theme.h"
@@ -107,10 +108,37 @@ namespace MenuDetail
         bool drawbacksOn{ true };
         bool masteryOn{ true };
         std::vector<CardLine> lines;
+        GreenPact::LedgerSnapshot greenPactLedger;
         std::string crosshair;
         bool precisionDriving{ false };
         float bloodthirstDamageShare{ 0.0f };
     };
+
+    struct MenuChrome
+    {
+        bool themed{ false };
+        ImVec4 cardBg{};
+        ImVec4 rowBg{};
+        ImVec4 cardBorder{};
+        ImVec4 rowBorder{};
+        ImVec4 barTrack{};
+        ImVec4 textPrimary{};
+        ImVec4 textMuted{};
+        ImVec4 textNote{};
+        float cardRounding{ 2.0f };
+        float pillRounding{ 2.0f };
+    };
+
+    [[nodiscard]] MenuChrome ResolveChrome(const Theme::ThemeSnapshot& a_theme);
+    void DrawChromeRect(const ImVec2& a_min, const ImVec2& a_max, const ImVec4& a_fill, const ImVec4& a_border,
+                        float a_rounding, float a_thickness, bool a_themed);
+    [[nodiscard]] std::string FormatBadgeText(std::string_view a_text, bool a_titleCase);
+    [[nodiscard]] ImVec2 MeasurePill(const char* a_text, bool a_useFlickFont, float a_u);
+    void DrawPill(const ImVec2& a_pos, const char* a_text, const ImVec4& a_ink, const ImVec4& a_edge,
+                  const MenuChrome& a_chrome, float a_u);
+    void DrawTonePill(const ImVec2& a_pos, const char* a_text, Theme::StatusTone a_tone, const MenuChrome& a_chrome,
+                      float a_u);
+    void DrawGreenPactLedger(const Card& a_card, const MenuChrome& a_chrome, float a_u);
 
     struct SharedState
     {
@@ -222,4 +250,5 @@ namespace MenuDetail
 
     void RegisterBloodlinePage();
     void RegisterSettingsPages();
+    void RegisterDiagnosticsPage();
 }

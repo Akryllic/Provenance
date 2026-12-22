@@ -10,24 +10,23 @@
 #include <string>
 #include <vector>
 
-// The AVG API reaches for GetModuleHandle and GetProcAddress, which CommonLibSSE-NG does not pull in
+// GetModuleHandle checks for optional TK_Dodge_RE.dll
 #include <Windows.h>
 
-#pragma warning(push)
-#pragma warning(disable : 4100)  // unreferenced parameter, third-party header at /W4
-#include "AVG/API_ActorValueGenerator.h"
-#pragma warning(pop)
-
 #include "CallSite.h"
+#include "GreenPact.h"
 #include "Hud.h"
 #include "TargetOverlay.h"
+
+namespace Racials::Internal
+{
+    void TriggerOnryoDreadWithSpell(RE::SpellItem* a_spell, RE::Actor* a_source, bool a_suppressPlayerWave,
+                                    bool a_deferVfx);
+}
 
 namespace
 {
     namespace Hub = Racials::Internal;
-
-    // 15 ft, at the 0.046875 ft per unit Simple Spells' LuDetectMoneySCRIPT divides by to turn feet into units
-    constexpr float ONRYO_RADIUS = 320.0f;
 
     // The HUD only needs a fresh reading ten times a second, and each one costs a perk check
     constexpr float HUD_INTERVAL = 0.1f;
@@ -121,6 +120,11 @@ namespace
         if (g_playerEffectsChanged.load(std::memory_order_relaxed) &&
             g_playerEffectsChanged.exchange(false, std::memory_order_acq_rel)) {
             g_playerFlagsDirty = true;
+            GreenPact::OnPlayerActiveEffectsChanged(a_player);
+        }
+
+        if (GreenPact::HasPendingIntro()) {
+            GreenPact::TickIntro(a_delta, a_player);
         }
 
         if (auto* curRace = a_player->GetRace(); g_playerFlagsDirty || curRace != g_lastPlayerRace) {
@@ -333,41 +337,20 @@ namespace Racials::Internal
         return g_avgReady;
     }
 
+    void SetAvgState(bool a_installed, bool a_ready) noexcept
+    {
+        g_avgInstalled = a_installed;
+        g_avgReady = a_ready;
+    }
+
     bool IsTkDodgeInstalled()
     {
         return g_tkDodgeInstalled;
     }
 
-    // Collect every hostile in reach first so no cast runs while walking the process list
     void TriggerOnryoDread(RE::Actor* a_source, bool a_suppressPlayerWave, bool a_deferVfx)
     {
-        if (!g_sharedForms.onryoDread || !a_source) return;
-
-        auto* lists = RE::ProcessLists::GetSingleton();
-        if (!lists) return;
-
-        const auto origin = a_source->GetPosition();
-        std::vector<RE::NiPointer<RE::Actor>> struck;
-
-        // The high process actors, the same set Ivy's alt death calms (ItzIvy05/IvysAltDeathMod/src/CalmSystem.cpp:54-61)
-        for (auto& handle : lists->highActorHandles) {
-            auto actor = handle.get();
-            if (!actor || actor.get() == a_source || actor->IsDead()) continue;
-            if (!actor->IsHostileToActor(a_source)) continue;
-            if (actor->GetPosition().GetDistance(origin) > ONRYO_RADIUS) continue;
-            struck.push_back(std::move(actor));
-        }
-
-        if (!a_suppressPlayerWave && !struck.empty()) {
-            Vfx::PlayOnryoDreadWave(a_source, a_deferVfx);
-        }
-
-        for (const auto& actor : struck) {
-            CastOn(g_sharedForms.onryoDread, a_source, actor.get());
-            TargetOverlay::Track(actor.get(), TargetOverlay::Kind::kOnryoDread, g_sharedForms.onryoDread, 4.0f, 0);
-            Vfx::PlayOnryoDreadVictim(actor.get(), a_deferVfx);
-        }
-        logger::debug("power: Onryo Dread, {} enemies within 15 ft", struck.size());
+        TriggerOnryoDreadWithSpell(g_sharedForms.onryoDread, a_source, a_suppressPlayerWave, a_deferVfx);
     }
 
     RE::BGSKeyword* WeapTypeBow()
@@ -378,15 +361,6 @@ namespace Racials::Internal
     RE::BGSKeyword* WeapTypeSword()
     {
         return g_sharedForms.weapTypeSword;
-    }
-
-    // Resolve by name
-    // ExtraValue::Resolve only remaps an id we already have and passes anything <= kTotal straight through (API_ActorValueGenerator.cpp:18), so an ExtraValue built from a name never resolves
-    RE::ActorValue ResolveExtraValue(const char* a_name)
-    {
-        if (!g_avgInstalled || !a_name) return RE::ActorValue::kNone;
-        const auto av = RE::GetActorValueIDFromName(a_name);
-        return (av == RE::ActorValue::kNone || av == RE::ActorValue::kTotal) ? RE::ActorValue::kNone : av;
     }
 
     std::int32_t GetStacks(RE::Actor* a_actor, RE::ActorValue a_av)
@@ -537,50 +511,6 @@ namespace Racials
 
         g_ready = true;
         logger::info("Racials: {} forms resolved, {} missing.", g_resolved, g_missing);
-    }
-
-    void ResolveExtraValues()
-    {
-        g_avgInstalled = false;
-        g_avgReady = false;
-
-        // Try the newest interface first and fall back to V1, the result only confirms AVG is there and logs its version
-        // Asking for a newer version than the installed one returns null without saying why (API_ActorValueGenerator.cpp:89)
-        auto* avg =
-            static_cast<AVG::API::InterfaceVersion1*>(AVG::API::RequestInterface<AVG::API::InterfaceVersion3>(false));
-        if (!avg) avg = AVG::API::RequestInterface<AVG::API::InterfaceVersion2>(false);
-        if (!avg) avg = AVG::API::RequestInterface<AVG::API::InterfaceVersion1>(false);
-
-        if (!avg) {
-            logger::warn("Racials: Actor Value Generator did not hand out an interface, counters are inert.");
-            Nord::ResolveExtraValues(false);
-            Argonian::ResolveExtraValues(false);
-            Altmer::ResolveExtraValues(false);
-            Dunmer::ResolveExtraValues(false);
-            Imperial::ResolveExtraValues(false);
-            Khajiit::ResolveExtraValues(false);
-            Breton::ResolveExtraValues(false);
-            Orsimer::ResolveExtraValues(false);
-            Redguard::ResolveExtraValues(false);
-            Bosmer::ResolveExtraValues(false);
-            return;
-        }
-
-        g_avgInstalled = true;
-        logger::info("Racials: AVG interface version {}.", static_cast<int>(avg->GetVersion()));
-
-        const bool mettleOk = Nord::ResolveExtraValues(true);
-        const bool histSapOk = Argonian::ResolveExtraValues(true);
-        const bool resonanceOk = Altmer::ResolveExtraValues(true);
-        const bool cinderEdgeOk = Dunmer::ResolveExtraValues(true);
-        const bool legionOk = Imperial::ResolveExtraValues(true);
-        const bool lunarOk = Khajiit::ResolveExtraValues(true);
-        const bool riposteOk = Breton::ResolveExtraValues(true);
-        const bool oathForgedOk = Orsimer::ResolveExtraValues(true);
-        Redguard::ResolveExtraValues(true);
-        const bool greenPactOk = Bosmer::ResolveExtraValues(true);
-        g_avgReady = mettleOk || histSapOk || resonanceOk || cinderEdgeOk || legionOk || lunarOk || riposteOk ||
-                     oathForgedOk || greenPactOk;
     }
 
     void OnPreLoadGame()

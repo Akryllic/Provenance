@@ -125,6 +125,7 @@ namespace Racials::Internal
     [[nodiscard]] bool IsReady();
     [[nodiscard]] bool IsAvgInstalled();
     [[nodiscard]] bool IsAvgReady();
+    void SetAvgState(bool a_installed, bool a_ready) noexcept;
     [[nodiscard]] bool IsTkDodgeInstalled();
 
     [[nodiscard]] RE::Actor* Player();
@@ -175,6 +176,9 @@ namespace Racials::Internal
     void NoteMomentumChange() noexcept;
     [[nodiscard]] bool AnySourceGainReady() noexcept;
     void ResetMomentumGate() noexcept;
+    void DispatchAnySource(const AnySourceContext& a_ctx);
+    void OfferHitToAnySource(const HitContext& a_hit);
+    [[nodiscard]] const char* SourceKind(RE::TESForm* a_form);
 
     // Resolves one AVG extra value by name and turns kTotal into kNone
     [[nodiscard]] RE::ActorValue ResolveExtraValue(const char* a_name);

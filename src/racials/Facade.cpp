@@ -5,6 +5,14 @@
 
 #include <string>
 
+// The AVG API reaches for GetModuleHandle and GetProcAddress, which CommonLibSSE-NG does not pull in
+#include <Windows.h>
+
+#pragma warning(push)
+#pragma warning(disable : 4100)  // unreferenced parameter, third-party header at /W4
+#include "AVG/API_ActorValueGenerator.h"
+#pragma warning(pop)
+
 namespace
 {
     namespace Hub = Racials::Internal;
@@ -26,8 +34,63 @@ namespace
     }
 }
 
+namespace Racials::Internal
+{
+    // Resolve by name
+    // ExtraValue::Resolve only remaps an id we already have and passes anything <= kTotal straight through (API_ActorValueGenerator.cpp:18), so an ExtraValue built from a name never resolves
+    RE::ActorValue ResolveExtraValue(const char* a_name)
+    {
+        if (!IsAvgInstalled() || !a_name) return RE::ActorValue::kNone;
+        const auto av = RE::GetActorValueIDFromName(a_name);
+        return (av == RE::ActorValue::kNone || av == RE::ActorValue::kTotal) ? RE::ActorValue::kNone : av;
+    }
+}
+
 namespace Racials
 {
+    void ResolveExtraValues()
+    {
+        Hub::SetAvgState(false, false);
+
+        // Try the newest interface first and fall back to V1, the result only confirms AVG is there and logs its version
+        // Asking for a newer version than the installed one returns null without saying why (API_ActorValueGenerator.cpp:89)
+        auto* avg =
+            static_cast<AVG::API::InterfaceVersion1*>(AVG::API::RequestInterface<AVG::API::InterfaceVersion3>(false));
+        if (!avg) avg = AVG::API::RequestInterface<AVG::API::InterfaceVersion2>(false);
+        if (!avg) avg = AVG::API::RequestInterface<AVG::API::InterfaceVersion1>(false);
+
+        if (!avg) {
+            logger::warn("Racials: Actor Value Generator did not hand out an interface, counters are inert.");
+            Nord::ResolveExtraValues(false);
+            Argonian::ResolveExtraValues(false);
+            Altmer::ResolveExtraValues(false);
+            Dunmer::ResolveExtraValues(false);
+            Imperial::ResolveExtraValues(false);
+            Khajiit::ResolveExtraValues(false);
+            Breton::ResolveExtraValues(false);
+            Orsimer::ResolveExtraValues(false);
+            Redguard::ResolveExtraValues(false);
+            Bosmer::ResolveExtraValues(false);
+            return;
+        }
+
+        Hub::SetAvgState(true, false);
+        logger::info("Racials: AVG interface version {}.", static_cast<int>(avg->GetVersion()));
+
+        const bool mettleOk = Nord::ResolveExtraValues(true);
+        const bool histSapOk = Argonian::ResolveExtraValues(true);
+        const bool resonanceOk = Altmer::ResolveExtraValues(true);
+        const bool cinderEdgeOk = Dunmer::ResolveExtraValues(true);
+        const bool legionOk = Imperial::ResolveExtraValues(true);
+        const bool lunarOk = Khajiit::ResolveExtraValues(true);
+        const bool riposteOk = Breton::ResolveExtraValues(true);
+        const bool oathForgedOk = Orsimer::ResolveExtraValues(true);
+        Redguard::ResolveExtraValues(true);
+        const bool greenPactOk = Bosmer::ResolveExtraValues(true);
+        Hub::SetAvgState(true, mettleOk || histSapOk || resonanceOk || cinderEdgeOk || legionOk || lunarOk ||
+                                   riposteOk || oathForgedOk || greenPactOk);
+    }
+
     Snapshot GetSnapshot()
     {
         Snapshot s;

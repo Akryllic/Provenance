@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <format>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -22,6 +23,11 @@ namespace
     // TESActivateEvent and vfunc 0x37 both fire inside one ActivateRef call, so collapse them onto one decision
     constexpr float SAME_ACTIVATE_WINDOW = 0.05f;
 
+    constexpr std::string_view PROMPT_BLOCK_SAFE = "Forbidden by the Green Pact";
+    constexpr std::string_view PROMPT_BLOCK_PENALTY = "Forbidden: Breaks the Green Pact (90m)";
+    constexpr std::string_view SUFFIX_BREAK_HARVEST = " (Breaks Green Pact, 90m)";
+    constexpr std::string_view SUFFIX_BREAK_FOOD = " (Breaks Green Pact if Eaten, 90m)";
+
     struct RecentCheck
     {
         const RE::TESObjectREFR* target{ nullptr };
@@ -33,8 +39,10 @@ namespace
     enum class CrosshairVerdict : std::uint8_t
     {
         kAllowed = 0,
-        kForbiddenPrompt,
-        kForbiddenSilentTree,
+        kForbiddenBlockSafe,
+        kForbiddenBlockPenalty,
+        kForbiddenPenaltyHarvest,
+        kForbiddenFood,
     };
 
     struct CrosshairCacheKey
@@ -42,6 +50,7 @@ namespace
         RE::FormID baseFormID{ 0 };
         GreenPact::Mode mode{ GreenPact::Mode::kOff };
         bool drawbacksOn{ false };
+        bool castPenalty{ false };
         bool useChoppableList{ false };
         bool playerOathState{ false };
         std::uint64_t formListSig{ 0 };
@@ -62,6 +71,21 @@ namespace
 
     // Accessed only on the game thread by SendHUDMessage, OnGameLoaded, LoadSettings, and LoadForms
     CrosshairCache g_crosshairCache{};
+
+    [[nodiscard]] std::string ObjectDisplayName(const RE::TESObjectREFR* a_ref, const RE::TESBoundObject* a_base)
+    {
+        if (a_ref) {
+            if (const char* name = a_ref->GetName(); name && *name) {
+                return name;
+            }
+        }
+        if (a_base) {
+            if (const char* name = a_base->GetName(); name && *name) {
+                return name;
+            }
+        }
+        return {};
+    }
 
     void CastPenalty(RE::Actor* a_actor)
     {
@@ -103,6 +127,35 @@ namespace
         }
     }
 
+    void ReplaceFirstPromptLine(RE::HUDData* a_data, std::string_view a_prompt)
+    {
+        std::string text = a_data->text.c_str() ? a_data->text.c_str() : "";
+        const auto firstBreak = text.find('\n');
+        if (firstBreak != std::string::npos) {
+            text = std::string(a_prompt) + text.substr(firstBreak);
+        } else {
+            text = std::string(a_prompt);
+        }
+        a_data->text = text.c_str();
+        a_data->type = RE::HUD_MESSAGE_TYPE::kSetCrosshairTargetTextOnly;
+    }
+
+    // Append onto the action line instead of adding a third line so HUD weight/value sub-bars below line two never overlap.
+    void AppendPromptWarning(RE::HUDData* a_data, std::string_view a_suffix)
+    {
+        std::string text = a_data->text.c_str() ? a_data->text.c_str() : "";
+        if (text.find(a_suffix) != std::string::npos) {
+            return;
+        }
+        const auto firstBreak = text.find('\n');
+        if (firstBreak != std::string::npos) {
+            text.insert(firstBreak, a_suffix);
+        } else {
+            text += a_suffix;
+        }
+        a_data->text = text.c_str();
+    }
+
     [[nodiscard]] bool Refuse(const RE::TESObjectREFR* a_targetRef, const RE::TESBoundObject* a_base,
                               const RE::TESBoundObject* a_produce, RE::TESObjectREFR* a_activatorRef)
     {
@@ -140,12 +193,17 @@ namespace
             shouldNotify = ClaimNotifySlot(now);
         }
 
+        const std::string targetName = ObjectDisplayName(a_targetRef, a_base);
+        const bool isPlayer = actor->IsPlayerRef();
+
         if (!refused) {
             logger::debug("Green Pact: penalised {:08X} (produce {:08X}) for {:08X}", a_base->GetFormID(),
                           a_produce ? a_produce->GetFormID() : 0, actor->GetFormID());
-            // The harvest goes through here, so the penalty can't wait out the message cooldown or a quick second pick would be free
+            // The harvest goes through here, so the penalty cannot wait out the message cooldown or a quick second pick would be free
             CastPenalty(actor);
-            if (shouldNotify) {
+            if (isPlayer) {
+                GreenPact::RecordViolation(actor, a_base->GetFormID(), targetName, false);
+            } else if (shouldNotify) {
                 Notify::Show(GP::MessageText().c_str());
             }
             return false;
@@ -154,10 +212,27 @@ namespace
         logger::debug("Green Pact: refused {:08X} (produce {:08X}) for {:08X}", a_base->GetFormID(),
                       a_produce ? a_produce->GetFormID() : 0, actor->GetFormID());
 
-        if (shouldNotify) {
-            Notify::Show(GP::MessageText().c_str());
-            if (GP::CastPenaltySpell()) {
+        if (GP::CastPenaltySpell()) {
+            if (shouldNotify) {
                 CastPenalty(actor);
+                if (isPlayer) {
+                    GreenPact::RecordViolation(actor, a_base->GetFormID(), targetName, false);
+                } else {
+                    Notify::Show(GP::MessageText().c_str());
+                }
+            }
+            return true;
+        }
+
+        if (isPlayer) {
+            GreenPact::RecordBlockedHarvest(a_base->GetFormID(), targetName);
+        }
+        if (shouldNotify) {
+            if (!targetName.empty()) {
+                const std::string msg = std::format("Forbidden by the Green Pact: {}.", targetName);
+                Notify::Show(msg.c_str());
+            } else {
+                Notify::Show(GP::MessageText().c_str());
             }
         }
         return true;
@@ -257,58 +332,68 @@ namespace
             if (a_data && GP::IsReady()) {
                 const auto mode = GreenPact::CurrentMode();
                 const bool drawbacksOn = Menu::RacialNegativesEnabled();
-                const bool playerOathState = mode == GreenPact::Mode::kBlock && drawbacksOn &&
+                const bool playerOathState = mode != GreenPact::Mode::kOff && drawbacksOn &&
                                              GP::GetOathBoundActor(RE::PlayerCharacter::GetSingleton()) != nullptr;
                 if (playerOathState) {
                     auto* data = static_cast<RE::HUDData*>(a_data);
-                    if (const auto crossHairRef = data->crosshairRef.get()) {
-                        if (const auto* base = crossHairRef->GetBaseObject()) {
-                            // Keep per-ref harvested checks outside the base-form cache so one picked ref never masks unpicked refs of the same base
-                            const bool harvested =
-                                base->Is(RE::FormType::Flora, RE::FormType::Tree) &&
-                                (crossHairRef->formFlags & RE::TESObjectREFR::RecordFlags::kHarvested) != 0;
-                            if (!harvested) {
-                                const RE::FormID baseId = base->GetFormID();
-                                const CrosshairCacheKey key{ baseId,
-                                                             mode,
-                                                             drawbacksOn,
-                                                             GP::UseChoppableTreeList(),
-                                                             playerOathState,
-                                                             GP::FormListSignature() };
+                    const bool hasPrompt = data->show && data->text.c_str() && *data->text.c_str();
+                    if (hasPrompt) {
+                        if (const auto crossHairRef = data->crosshairRef.get()) {
+                            if (const auto* base = crossHairRef->GetBaseObject()) {
+                                // Keep per-ref harvested checks outside the base-form cache so one picked ref never masks unpicked refs of the same base
+                                const bool harvested =
+                                    base->Is(RE::FormType::Flora, RE::FormType::Tree) &&
+                                    (crossHairRef->formFlags & RE::TESObjectREFR::RecordFlags::kHarvested) != 0;
+                                if (!harvested) {
+                                    const RE::FormID baseId = base->GetFormID();
+                                    const bool castPenalty = GP::CastPenaltySpell();
+                                    const CrosshairCacheKey key{ baseId,
+                                                                 mode,
+                                                                 drawbacksOn,
+                                                                 castPenalty,
+                                                                 GP::UseChoppableTreeList(),
+                                                                 playerOathState,
+                                                                 GP::FormListSignature() };
 
-                                CrosshairVerdict verdict = CrosshairVerdict::kAllowed;
-                                if (baseId != 0 && g_crosshairCache.valid && g_crosshairCache.key == key) {
-                                    verdict = g_crosshairCache.verdict;
-                                } else {
-                                    const auto* produce = GP::GetProduce(base);
-                                    if (GP::IsForbidden(base, produce)) {
-                                        verdict = GP::IsForbiddenTree(base, produce)
-                                                      ? CrosshairVerdict::kForbiddenSilentTree
-                                                      : CrosshairVerdict::kForbiddenPrompt;
-                                    }
-                                    if (baseId != 0) {
-                                        g_crosshairCache = { key, verdict, true };
-                                    }
-                                }
-
-                                if (verdict == CrosshairVerdict::kForbiddenSilentTree) {
-                                    // Mirror UpdateCrosshairs' native clear payload because kNone skips SetCrosshairTarget and leaves any prior prompt stuck on screen
-                                    data->show = false;
-                                    data->text = "";
-                                    data->crosshairRef = {};
-                                    data->type = RE::HUD_MESSAGE_TYPE::kSetCrosshairTarget;
-                                } else if (verdict == CrosshairVerdict::kForbiddenPrompt) {
-                                    // Replace only the prompt line, so the object keeps its name and any owned tag
-                                    std::string text = data->text.c_str() ? data->text.c_str() : "";
-                                    const auto firstBreak = text.find('\n');
-                                    if (firstBreak != std::string::npos) {
-                                        text = GP::MessageText() + text.substr(firstBreak);
+                                    CrosshairVerdict verdict = CrosshairVerdict::kAllowed;
+                                    if (baseId != 0 && g_crosshairCache.valid && g_crosshairCache.key == key) {
+                                        verdict = g_crosshairCache.verdict;
                                     } else {
-                                        text = GP::MessageText();
+                                        const auto* produce = GP::GetProduce(base);
+                                        if (GP::IsForbidden(base, produce)) {
+                                            if (mode == GreenPact::Mode::kBlock) {
+                                                verdict = castPenalty ? CrosshairVerdict::kForbiddenBlockPenalty
+                                                                      : CrosshairVerdict::kForbiddenBlockSafe;
+                                            } else {
+                                                verdict = CrosshairVerdict::kForbiddenPenaltyHarvest;
+                                            }
+                                        } else if (const auto* alchemy = base->As<RE::AlchemyItem>();
+                                                   GreenPact::IsForbiddenFood(alchemy)) {
+                                            verdict = CrosshairVerdict::kForbiddenFood;
+                                        }
+                                        if (baseId != 0) {
+                                            g_crosshairCache = { key, verdict, true };
+                                        }
                                     }
 
-                                    data->text = text.c_str();
-                                    data->type = RE::HUD_MESSAGE_TYPE::kSetCrosshairTargetTextOnly;  // no button, because pressing it does nothing
+                                    // Plain newline-delimited text only, never emit raw HTML tags into Scaleform TextField
+                                    switch (verdict) {
+                                    case CrosshairVerdict::kForbiddenBlockSafe:
+                                        ReplaceFirstPromptLine(data, PROMPT_BLOCK_SAFE);
+                                        break;
+                                    case CrosshairVerdict::kForbiddenBlockPenalty:
+                                        ReplaceFirstPromptLine(data, PROMPT_BLOCK_PENALTY);
+                                        break;
+                                    case CrosshairVerdict::kForbiddenPenaltyHarvest:
+                                        AppendPromptWarning(data, SUFFIX_BREAK_HARVEST);
+                                        break;
+                                    case CrosshairVerdict::kForbiddenFood:
+                                        AppendPromptWarning(data, SUFFIX_BREAK_FOOD);
+                                        break;
+                                    case CrosshairVerdict::kAllowed:
+                                    default:
+                                        break;
+                                    }
                                 }
                             }
                         }

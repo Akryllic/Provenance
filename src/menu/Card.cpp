@@ -353,6 +353,7 @@ namespace MenuDetail
                                                            card.versatileActive));
                 }
             }
+            card.greenPactLedger = GreenPact::BuildLedgerSnapshot(player);
             return card;
         }
 

@@ -42,6 +42,9 @@ namespace Settings
     // Creates the [Settings] section or key when either is missing.
     void SaveSetting(std::string_view a_key, float a_value);
 
+    // Rewrites one key inside any named INI section in place behind the shared settings lock.
+    void WriteKey(std::string_view a_section, std::string_view a_key, const std::string& a_formatted);
+
     // Returns a by-value copy of every attribute-gain section in file order and original casing for cross-thread menu reads.
     [[nodiscard]] std::vector<std::string> GainSections();
 

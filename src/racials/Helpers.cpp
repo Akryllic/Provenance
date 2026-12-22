@@ -8,12 +8,17 @@
 
 #include "Menu.h"
 #include "Settings.h"
+#include "TargetOverlay.h"
+#include "Vfx.h"
 
 namespace
 {
     constexpr std::int16_t PLAYER_HEALTH_OFFSET = 40;
     constexpr std::int16_t PLAYER_MAGICKA_OFFSET = 10;
     constexpr std::int16_t PLAYER_STAMINA_OFFSET = 40;
+
+    // 15 ft, at the 0.046875 ft per unit ratio turning feet into engine units
+    constexpr float ONRYO_RADIUS = 320.0f;
 
     const RE::TESFile* g_ownFile{ nullptr };
     std::chrono::steady_clock::time_point g_lastMomentumChange{};
@@ -363,6 +368,109 @@ namespace Racials::Internal
     void ResetMomentumGate() noexcept
     {
         g_lastMomentumChange = {};
+    }
+
+    // Any Source gains reach every race after its own handler has run, behind one shared quarter-second gap.
+    // A normal gain or spend on the same event already started that gap, which is what keeps a discharge from re-adding a stack.
+    void DispatchAnySource(const AnySourceContext& a_ctx)
+    {
+        // Dunmer Ash-Brand sears on subsequent casts run outside the stack-gain gap so a close-range Fire cast that just built a stack still sears
+        Racials::Dunmer::TryAnySourceAshBrandSear(a_ctx);
+
+        if (!AnySourceGainReady()) {
+            return;
+        }
+        bool acted = false;
+        acted = Racials::Nord::OnAnySource(a_ctx) || acted;
+        acted = Racials::Argonian::OnAnySource(a_ctx) || acted;
+        acted = Racials::Altmer::OnAnySource(a_ctx) || acted;
+        acted = Racials::Dunmer::OnAnySource(a_ctx) || acted;
+        acted = Racials::Imperial::OnAnySource(a_ctx) || acted;
+        acted = Racials::Khajiit::OnAnySource(a_ctx) || acted;
+        acted = Racials::Breton::OnAnySource(a_ctx) || acted;
+        acted = Racials::Orsimer::OnAnySource(a_ctx) || acted;
+        acted = Racials::Redguard::OnAnySource(a_ctx) || acted;
+        acted = Racials::Bosmer::OnAnySource(a_ctx) || acted;
+        if (acted) {
+            NoteMomentumChange();
+        }
+    }
+
+    // Weapon swings and bashes count as attacks, staves and hostile spells count as magic, and our own procs never count
+    void OfferHitToAnySource(const HitContext& a_hit)
+    {
+        AnySourceContext any;
+        any.player = a_hit.aggressor;
+        any.victim = a_hit.victim;
+        any.bashed = a_hit.bashed;
+        any.bowHit = a_hit.bowHit;
+        any.meleeWeaponHit = a_hit.meleeWeaponHit;
+        any.powerAttack = a_hit.powerAttack;
+
+        if (a_hit.weapon && a_hit.weapon->IsStaff() && !a_hit.bashed) {
+            // A healing or buff staff on an ally is not an attack
+            auto* enchantment = a_hit.weapon->formEnchanting;
+            if (!enchantment || !enchantment->IsHostile()) {
+                return;
+            }
+            any.magic = true;
+            any.magicItem = enchantment;
+        } else if (a_hit.weapon || a_hit.bashed) {
+            any.weapon = a_hit.weapon;
+        } else {
+            auto* magic = a_hit.source ? a_hit.source->As<RE::MagicItem>() : nullptr;
+            if (!magic || !magic->IsHostile() || IsOwnForm(magic)) {
+                return;
+            }
+            any.magic = true;
+            any.magicItem = magic;
+        }
+        DispatchAnySource(any);
+    }
+
+    // Only the hit log uses this, to show what kind of form a hit's source is
+    const char* SourceKind(RE::TESForm* a_form)
+    {
+        if (!a_form) return "none";
+        if (a_form->As<RE::TESObjectWEAP>()) return "weapon";
+        if (a_form->As<RE::TESAmmo>()) return "ammo";
+        if (a_form->As<RE::SpellItem>()) return "spell";
+        if (a_form->As<RE::EnchantmentItem>()) return "enchantment";
+        if (a_form->As<RE::BGSExplosion>()) return "explosion";
+        return "other";
+    }
+
+    // Collect every hostile in reach first so no cast runs while walking the process list
+    void TriggerOnryoDreadWithSpell(RE::SpellItem* a_spell, RE::Actor* a_source, bool a_suppressPlayerWave,
+                                    bool a_deferVfx)
+    {
+        if (!a_spell || !a_source) return;
+
+        auto* lists = RE::ProcessLists::GetSingleton();
+        if (!lists) return;
+
+        const auto origin = a_source->GetPosition();
+        std::vector<RE::NiPointer<RE::Actor>> struck;
+
+        // The high process actors, the same set Ivy's alt death calms (ItzIvy05/IvysAltDeathMod/src/CalmSystem.cpp:54-61)
+        for (auto& handle : lists->highActorHandles) {
+            auto actor = handle.get();
+            if (!actor || actor.get() == a_source || actor->IsDead()) continue;
+            if (!actor->IsHostileToActor(a_source)) continue;
+            if (actor->GetPosition().GetDistance(origin) > ONRYO_RADIUS) continue;
+            struck.push_back(std::move(actor));
+        }
+
+        if (!a_suppressPlayerWave && !struck.empty()) {
+            Vfx::PlayOnryoDreadWave(a_source, a_deferVfx);
+        }
+
+        for (const auto& actor : struck) {
+            CastOn(a_spell, a_source, actor.get());
+            TargetOverlay::Track(actor.get(), TargetOverlay::Kind::kOnryoDread, a_spell, 4.0f, 0);
+            Vfx::PlayOnryoDreadVictim(actor.get(), a_deferVfx);
+        }
+        logger::debug("power: Onryo Dread, {} enemies within 15 ft", struck.size());
     }
 
     bool MagicMatchesHitSource(const RE::MagicItem* a_magic, const RE::TESForm* a_source)
