@@ -25,6 +25,7 @@ namespace Racials::Internal
         RE::Actor* aggressor{ nullptr };
         RE::Actor* victim{ nullptr };
         RE::TESForm* source{ nullptr };
+        RE::BGSProjectile* projectile{ nullptr };
         RE::TESObjectWEAP* weapon{ nullptr };
         bool byPlayer{ false };
         bool liveVictim{ false };
@@ -34,6 +35,17 @@ namespace Racials::Internal
         bool sneakAttack{ false };
         bool meleeWeaponHit{ false };
         bool bowHit{ false };
+        bool spellPollutedWeapon{ false };
+    };
+
+    struct PhysicalHitInfo
+    {
+        RE::TESForm* source{ nullptr };
+        RE::BGSProjectile* projectile{ nullptr };
+        RE::TESObjectWEAP* weapon{ nullptr };
+        bool meleeWeaponHit{ false };
+        bool bowHit{ false };
+        bool spellPollutedWeapon{ false };
     };
 
     struct IncomingHitContext
@@ -160,6 +172,11 @@ namespace Racials::Internal
 
     [[nodiscard]] RE::BGSKeyword* WeapTypeBow();
     [[nodiscard]] RE::BGSKeyword* WeapTypeSword();
+
+    void LoadCombatGuardForms();
+    [[nodiscard]] PhysicalHitInfo ClassifyPhysicalHit(const RE::TESHitEvent& a_event, RE::Actor* a_aggressor);
+    [[nodiscard]] bool IsBrawlActive(RE::Actor* a_actor, RE::Actor* a_other);
+    [[nodiscard]] bool IsPlayerAllyOrSummon(RE::Actor* a_actor);
 
     // Momentum Mode in [0, 2] from the save-stored global; AnyWeaponMode is Mode 1 or 2, AnySourceMode is Mode 2.
     [[nodiscard]] std::int32_t MomentumMode();
@@ -333,6 +350,7 @@ namespace Racials::Khajiit
     void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply);
     void OnPlayerDodge(RE::Actor* a_player);
     void OnPlayerDying(RE::Actor* a_player, RE::Actor* a_victim);
+    void DispelBleed(RE::Actor* a_victim);
     [[nodiscard]] Internal::EffectTiming BleedTiming(RE::Actor* a_victim);
     [[nodiscard]] bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out);
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out);

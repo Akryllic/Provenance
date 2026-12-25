@@ -109,7 +109,7 @@ namespace
         // One cleaving swing only runs its stack, Onryo Dread and Bloodthirst Spend check once
         if (!sameSwing) {
             // Read before spending or bumping, so a 6-stack power attack triggers Onryo Dread even if it spends the stack or lands above 70% Health
-            if (a_powerAttack && stacksBefore >= ORC_MAX_STACKS) {
+            if (a_powerAttack && stacksBefore >= ORC_MAX_STACKS && !Hub::IsBrawlActive(a_orc, a_victim)) {
                 Hub::TriggerOnryoDread(a_orc, false, a_fromPrecision);
             }
 

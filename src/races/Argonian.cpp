@@ -121,7 +121,7 @@ namespace
 
     void SpendCorrosiveVenom(RE::Actor* a_argonian, RE::Actor* a_victim, const char* a_why)
     {
-        if (!g_forms.corrosiveVenom || !a_argonian || !a_victim) return;
+        if (!g_forms.corrosiveVenom || !a_argonian || !a_victim || Hub::IsBrawlActive(a_argonian, a_victim)) return;
 
         g_armedSpell = nullptr;
         // Reset the gain timer here, or the poison effect from this same swing bounces stacks straight back to 1

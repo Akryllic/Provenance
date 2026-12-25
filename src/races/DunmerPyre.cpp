@@ -75,22 +75,8 @@ namespace
 
     [[nodiscard]] float UnpausedDelta(float a_delta)
     {
-        if (auto* ui = RE::UI::GetSingleton(); ui && ui->GameIsPaused()) {
-            return 0.0f;
-        }
+        if (auto* ui = RE::UI::GetSingleton(); ui && ui->GameIsPaused()) return 0.0f;
         return std::clamp(a_delta, 0.0f, MAX_TICK_DT);
-    }
-
-    [[nodiscard]] bool IsPlayerAllyOrSummon(RE::Actor* a_actor)
-    {
-        // Mirrors TrueHUD teammate and commanded-summon filtering so followers and conjurations are never blasted (ersh1/TrueHUD/src/Utils.cpp:69-85)
-        if (!a_actor) return false;
-        if (a_actor->IsPlayerTeammate()) return true;
-        if (a_actor->IsCommandedActor()) {
-            const auto commander = a_actor->GetCommandingActor();
-            if (commander && (commander->IsPlayerRef() || commander->IsPlayerTeammate())) return true;
-        }
-        return false;
     }
 
     [[nodiscard]] bool IsPushImmune(const RE::Actor* a_actor)
@@ -132,28 +118,20 @@ namespace
             if (!effect || effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled)) {
                 continue;
             }
-            if (a_pendingOnly && effect->elapsedSeconds > 0.0f) {
-                continue;
-            }
+            if (a_pendingOnly && effect->elapsedSeconds > 0.0f) continue;
             const auto* base = effect->GetBaseObject();
             if (!base) continue;
 
             const auto caster = effect->GetCasterActor();
-            if (caster && (caster.get() == a_player || IsPlayerAllyOrSummon(caster.get()))) {
+            if (caster && (caster.get() == a_player || Hub::IsPlayerAllyOrSummon(caster.get()) ||
+                           Hub::IsBrawlActive(a_player, caster.get()))) {
                 continue;
             }
-
             const bool hostileSource = base->IsHostile() || (caster && caster->IsHostileToActor(a_player));
             if (!hostileSource) continue;
-
             // Skip passive environmental constant effects unless a hostile actor owns them
-            if (base->data.castingType == RE::MagicSystem::CastingType::kConstantEffect && !caster) {
-                continue;
-            }
-
-            if (effect->IsCausingHealthDamage() || IsHealthDamagingEffectSetting(base)) {
-                return true;
-            }
+            if (base->data.castingType == RE::MagicSystem::CastingType::kConstantEffect && !caster) continue;
+            if (effect->IsCausingHealthDamage() || IsHealthDamagingEffectSetting(base)) return true;
         }
         return false;
     }
@@ -260,8 +238,10 @@ namespace
             const auto pos = actor->GetPosition();
             if (std::abs(pos.z - origin.z) > PYRE_MAX_Z_DELTA) continue;
             if (pos.GetSquaredDistance(origin) > radiusSq) continue;
-            if (!actor->IsHostileToActor(a_player) || IsPlayerAllyOrSummon(actor.get())) continue;
-
+            if (!actor->IsHostileToActor(a_player) || Hub::IsPlayerAllyOrSummon(actor.get()) ||
+                Hub::IsBrawlActive(a_player, actor.get())) {
+                continue;
+            }
             if (!HasRadialLineOfSight(a_player, actor.get())) continue;
             struck.push_back(std::move(actor));
         }
@@ -352,7 +332,7 @@ namespace
     void OnPlayerDamagedInCombat(RE::Actor* a_player, const char* a_why)
     {
         if (g_pyreUsedThisFight || !a_player || !g_forms.pyreSpells[0]) return;
-        if (!a_player->IsInCombat() || a_player->IsDead()) return;
+        if (!a_player->IsInCombat() || a_player->IsDead() || Hub::IsBrawlActive(a_player, nullptr)) return;
 
         auto* owner = a_player->AsActorValueOwner();
         if (!owner || owner->GetActorValue(RE::ActorValue::kHealth) <= 0.0f) return;
@@ -369,18 +349,14 @@ namespace
         Hub::RecordCrisisSurge();
         g_pyreStokedStacks = consumed;
         g_terrorGuardRemaining = dreadDuration + PYRE_TERROR_GUARD_BUFFER;
-        g_peaceAfterGuard = 0.0f;
+        g_peaceAfterGuard = g_hostileWatchRemaining = g_preHitHealth = 0.0f;
         g_trackingCombatHealth = false;
-        g_hostileWatchRemaining = 0.0f;
-        g_preHitHealth = 0.0f;
         Hub::WakeOutOfCombat();
 
-        for (auto* pyreSpell : g_forms.pyreSpells) {
-            if (pyreSpell && Hub::HasActiveEffectFrom(a_player, pyreSpell)) {
-                Hub::DispelEffectsFrom(a_player, pyreSpell);
+        if (g_forms.pyreSpells[0]) {
+            for (auto* pyreSpell : g_forms.pyreSpells) {
+                if (pyreSpell && Hub::HasActiveEffectFrom(a_player, pyreSpell)) Hub::DispelEffectsFrom(a_player, pyreSpell);
             }
-        }
-        {
             DunmerDetail::ScopedOwnCast guard;
             Hub::CastOn(g_forms.pyreSpells[0], a_player, a_player);
         }
@@ -408,19 +384,14 @@ namespace Racials::Dunmer::Detail::Pyre
         g_forms.actorTypeDwarven = Hub::Resolve<RE::BGSKeyword>("ActorTypeDwarven", 0x1397A, Hub::SKYRIM_ESM);
         g_forms.immuneParalysis = Hub::Resolve<RE::BGSKeyword>("ImmuneParalysis", 0xF23C5, Hub::SKYRIM_ESM);
         g_forms.mammothRace = Hub::Resolve<RE::TESRace>("MammothRace", 0x131FF, Hub::SKYRIM_ESM);
-
         g_forms.onryoDreadSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Core_OnryoDreadSpell", 0x805, Hub::AB_PLUGIN);
-        g_forms.pyreTerrorSpell =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreTerrorSpell", 0xA1E, Hub::AB_PLUGIN);
+        g_forms.pyreTerrorSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreTerrorSpell", 0xA1E, Hub::AB_PLUGIN);
         g_forms.pyreSpells[0] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreSpell1", 0xA0C, Hub::AB_PLUGIN);
         g_forms.pyreSpells[1] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreSpell2", 0xA0D, Hub::AB_PLUGIN);
         g_forms.pyreSpells[2] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreSpell3", 0xA0E, Hub::AB_PLUGIN);
-        g_forms.pyreDamageSpells[0] =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreDamageSpell1", 0xA13, Hub::AB_PLUGIN);
-        g_forms.pyreDamageSpells[1] =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreDamageSpell2", 0xA14, Hub::AB_PLUGIN);
-        g_forms.pyreDamageSpells[2] =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreDamageSpell3", 0xA15, Hub::AB_PLUGIN);
+        g_forms.pyreDamageSpells[0] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreDamageSpell1", 0xA13, Hub::AB_PLUGIN);
+        g_forms.pyreDamageSpells[1] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreDamageSpell2", 0xA14, Hub::AB_PLUGIN);
+        g_forms.pyreDamageSpells[2] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_PyreDamageSpell3", 0xA15, Hub::AB_PLUGIN);
     }
 
     void OnPreLoadGame()
@@ -433,24 +404,17 @@ namespace Racials::Dunmer::Detail::Pyre
         g_pyreGen.fetch_add(1, std::memory_order_acq_rel);
         g_pyreUsedThisFight = false;
         g_pyreStokedStacks = 0;
-        g_terrorGuardRemaining = 0.0f;
-        g_peaceAfterGuard = 0.0f;
+        g_terrorGuardRemaining = g_peaceAfterGuard = 0.0f;
         g_trackingCombatHealth = false;
-        g_lastCombatHealth = 0.0f;
-        g_hostileWatchRemaining = 0.0f;
-        g_preHitHealth = 0.0f;
-
-        if (auto* player = Hub::Player()) {
-            SyncLoadedState(player);
-        }
+        g_lastCombatHealth = g_hostileWatchRemaining = g_preHitHealth = 0.0f;
+        if (auto* player = Hub::Player()) SyncLoadedState(player);
     }
 
     void SyncLoadedState(RE::Actor* a_player)
     {
         if (ActiveSpell(a_player)) {
             g_pyreUsedThisFight = true;
-            g_terrorGuardRemaining = 0.0f;
-            g_peaceAfterGuard = 0.0f;
+            g_terrorGuardRemaining = g_peaceAfterGuard = 0.0f;
             Hub::WakeOutOfCombat();
         }
     }
@@ -468,16 +432,13 @@ namespace Racials::Dunmer::Detail::Pyre
             }
             return;
         }
-
         if (!g_forms.pyreSpells[0] || Menu::PyreHealthThreshold() <= 0.0f) {
             g_trackingCombatHealth = false;
             g_hostileWatchRemaining = 0.0f;
             return;
         }
-
         auto* owner = a_player->AsActorValueOwner();
         if (!owner) return;
-
         const float curHealth = owner->GetActorValue(RE::ActorValue::kHealth);
         if (a_player->IsDead() || curHealth <= 0.0f) {
             g_trackingCombatHealth = true;
@@ -488,9 +449,7 @@ namespace Racials::Dunmer::Detail::Pyre
 
         const bool watchArmed = g_hostileWatchRemaining > 0.0f;
         const float dt = UnpausedDelta(a_delta);
-        if (watchArmed) {
-            g_hostileWatchRemaining = std::max(0.0f, g_hostileWatchRemaining - dt);
-        }
+        if (watchArmed) g_hostileWatchRemaining = std::max(0.0f, g_hostileWatchRemaining - dt);
 
         if (!g_trackingCombatHealth) {
             g_trackingCombatHealth = true;
@@ -500,8 +459,7 @@ namespace Racials::Dunmer::Detail::Pyre
                 if (HasHostileHealthDamageEffect(a_player, true)) {
                     g_preHitHealth = curHealth;
                 } else {
-                    g_hostileWatchRemaining = 0.0f;
-                    g_preHitHealth = 0.0f;
+                    g_hostileWatchRemaining = g_preHitHealth = 0.0f;
                 }
                 OnPlayerDamagedInCombat(a_player, "opening hostile hit");
             } else if (g_hostileWatchRemaining <= 0.0f) {
@@ -513,9 +471,7 @@ namespace Racials::Dunmer::Detail::Pyre
         const float refHealth = watchArmed ? std::max(g_lastCombatHealth, g_preHitHealth) : g_lastCombatHealth;
         if (curHealth >= refHealth) {
             g_lastCombatHealth = curHealth;
-            if (g_hostileWatchRemaining <= 0.0f) {
-                g_preHitHealth = 0.0f;
-            }
+            if (g_hostileWatchRemaining <= 0.0f) g_preHitHealth = 0.0f;
             return;
         }
 
@@ -527,8 +483,7 @@ namespace Racials::Dunmer::Detail::Pyre
                 if (HasHostileHealthDamageEffect(a_player, true)) {
                     g_preHitHealth = curHealth;
                 } else {
-                    g_hostileWatchRemaining = 0.0f;
-                    g_preHitHealth = 0.0f;
+                    g_hostileWatchRemaining = g_preHitHealth = 0.0f;
                 }
                 OnPlayerDamagedInCombat(a_player, "hostile hit");
             } else if (g_hostileWatchRemaining <= 0.0f) {
@@ -542,7 +497,6 @@ namespace Racials::Dunmer::Detail::Pyre
             g_lastCombatHealth = curHealth;
             return;
         }
-
         if (drop >= HEALTH_DROP_EPSILON) {
             g_lastCombatHealth = curHealth;
             OnPlayerDamagedInCombat(a_player, "hostile magic damage");
@@ -553,7 +507,6 @@ namespace Racials::Dunmer::Detail::Pyre
     {
         g_trackingCombatHealth = false;
         g_lastCombatHealth = 0.0f;
-
         if (g_hostileWatchRemaining <= 0.0f && !g_pyreUsedThisFight) return;
 
         const float dt = UnpausedDelta(a_delta);
@@ -561,11 +514,8 @@ namespace Racials::Dunmer::Detail::Pyre
 
         if (g_hostileWatchRemaining > 0.0f) {
             g_hostileWatchRemaining = std::max(0.0f, g_hostileWatchRemaining - dt);
-            if (g_hostileWatchRemaining <= 0.0f) {
-                g_preHitHealth = 0.0f;
-            }
+            if (g_hostileWatchRemaining <= 0.0f) g_preHitHealth = 0.0f;
         }
-
         if (!g_pyreUsedThisFight) return;
 
         float rem = dt;
@@ -599,15 +549,13 @@ namespace Racials::Dunmer::Detail::Pyre
         if (a_hit.cause == a_hit.victim || !DunmerDetail::HasDunmerPerk(a_hit.victim)) return;
 
         auto* causeActor = a_hit.cause ? a_hit.cause->As<RE::Actor>() : nullptr;
+        if (Hub::IsBrawlActive(a_hit.victim, causeActor)) return;
         if (causeActor) {
-            if (IsPlayerAllyOrSummon(causeActor) || !causeActor->IsHostileToActor(a_hit.victim)) {
-                return;
-            }
+            if (Hub::IsPlayerAllyOrSummon(causeActor) || !causeActor->IsHostileToActor(a_hit.victim)) return;
         } else if (!a_hit.victim->IsInCombat()) {
             // Non-actor hazards such as traps out of combat never arm Veloth's Pyre for a later encounter
             return;
         }
-
         ArmHostileDamageWatch(a_hit.victim);
     }
 
@@ -617,18 +565,16 @@ namespace Racials::Dunmer::Detail::Pyre
         if (a_apply.casterIsPlayer || !a_apply.target || !a_apply.effect) return;
         auto* player = Hub::Player();
         if (!player || a_apply.target != player || player->IsDead()) return;
-        if (!a_apply.caster || a_apply.caster == player || IsPlayerAllyOrSummon(a_apply.caster)) return;
-        if (!DunmerDetail::HasDunmerPerk(player)) return;
+        if (!a_apply.caster || a_apply.caster == player || Hub::IsPlayerAllyOrSummon(a_apply.caster)) return;
+        if (Hub::IsBrawlActive(player, a_apply.caster) || !DunmerDetail::HasDunmerPerk(player)) return;
 
-        const bool hostileSource = a_apply.caster->IsHostileToActor(player) ||
-                                   (player->IsInCombat() && a_apply.effect->IsHostile());
+        const bool hostileSource =
+            a_apply.caster->IsHostileToActor(player) || (player->IsInCombat() && a_apply.effect->IsHostile());
         if (!hostileSource) return;
-
         const bool mayDamageHealth =
             IsHealthDamagingEffectSetting(a_apply.effect) ||
             (a_apply.effect->IsHostile() && a_apply.effect->GetArchetype() == RE::EffectSetting::Archetype::kScript);
         if (!mayDamageHealth) return;
-
         ArmHostileDamageWatch(player);
     }
 
@@ -647,19 +593,13 @@ namespace Racials::Dunmer::Detail::Pyre
 
     RE::SpellItem* ActiveSpell(RE::Actor* a_player)
     {
-        if (!a_player) return nullptr;
-        auto* magicTarget = a_player->AsMagicTarget();
+        auto* magicTarget = a_player ? a_player->AsMagicTarget() : nullptr;
         auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
         if (!effects) return nullptr;
-
         for (const auto* effect : *effects) {
-            if (!effect || effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled)) {
-                continue;
-            }
+            if (!effect || effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled)) continue;
             for (auto* spell : g_forms.pyreSpells) {
-                if (spell && effect->spell == spell) {
-                    return spell;
-                }
+                if (spell && effect->spell == spell) return spell;
             }
         }
         return nullptr;
@@ -668,11 +608,9 @@ namespace Racials::Dunmer::Detail::Pyre
     Hub::EffectTiming ActiveTiming(RE::Actor* a_player)
     {
         Hub::EffectTiming best;
-        if (!a_player) return best;
-        auto* magicTarget = a_player->AsMagicTarget();
+        auto* magicTarget = a_player ? a_player->AsMagicTarget() : nullptr;
         auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
         if (!effects) return best;
-
         for (const auto* effect : *effects) {
             if (!effect || effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled) ||
                 effect->duration <= 0.0f || effect->elapsedSeconds >= effect->duration) {

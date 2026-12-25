@@ -80,6 +80,13 @@ namespace Racials::Internal
     {
         if (!a_spell || !a_caster) return;
 
+        if (a_target && a_target != a_caster && a_spell->IsHostile()) {
+            if (auto* targetActor = a_target->As<RE::Actor>(); IsBrawlActive(a_caster, targetActor)) {
+                logger::debug("brawl: suppressed hostile spell {:08X} on {}", a_spell->GetFormID(), Who(targetActor));
+                return;
+            }
+        }
+
         // DoCombatSpellApply has no CommonLibSSE-NG equivalent, so CastSpellImmediate replaces it
         if (auto* caster = a_caster->GetMagicCaster(RE::MagicSystem::CastingSource::kInstant)) {
             caster->CastSpellImmediate(a_spell, false, a_target ? a_target : a_caster, 1.0f, false, a_magnitude,
@@ -456,7 +463,7 @@ namespace Racials::Internal
         for (auto& handle : lists->highActorHandles) {
             auto actor = handle.get();
             if (!actor || actor.get() == a_source || actor->IsDead()) continue;
-            if (!actor->IsHostileToActor(a_source)) continue;
+            if (!actor->IsHostileToActor(a_source) || IsBrawlActive(a_source, actor.get())) continue;
             if (actor->GetPosition().GetDistance(origin) > ONRYO_RADIUS) continue;
             struck.push_back(std::move(actor));
         }

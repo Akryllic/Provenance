@@ -87,15 +87,10 @@ namespace
                   std::chrono::steady_clock::time_point a_now)
     {
         for (auto it = a_map.begin(); it != a_map.end();) {
-            if (std::chrono::duration<float>(a_now - it->second).count() > BLOW_PAIR_WINDOW) {
-                it = a_map.erase(it);
-            } else {
-                ++it;
-            }
+            it = (std::chrono::duration<float>(a_now - it->second).count() > BLOW_PAIR_WINDOW) ? a_map.erase(it)
+                                                                                               : std::next(it);
         }
-        if (a_map.size() >= MAX_TRACKED_VICTIMS) {
-            a_map.clear();
-        }
+        if (a_map.size() >= MAX_TRACKED_VICTIMS) a_map.clear();
     }
 
     [[nodiscard]] bool ConsumeIfRecent(std::unordered_map<RE::FormID, std::chrono::steady_clock::time_point>& a_map,
@@ -128,49 +123,33 @@ namespace
     [[nodiscard]] bool IsSprintStrike(RE::Actor* a_actor)
     {
         if (!a_actor) return false;
-        if (const auto* actorState = a_actor->AsActorState(); actorState && actorState->IsSprinting()) {
-            return true;
-        }
+        if (const auto* actorState = a_actor->AsActorState(); actorState && actorState->IsSprinting()) return true;
         // Havok clears IsSprinting before TESHitEvent fires on sprint lunges, so read attackData directly (ersh1/OpenAnimationReplacer/src/Conditions.cpp:3908)
         if (auto* high = Hub::VoiceBlock(a_actor); high && high->attackData) {
-            if (high->attackData->data.flags.any(RE::AttackData::AttackFlag::kChargeAttack)) {
-                return true;
-            }
+            if (high->attackData->data.flags.any(RE::AttackData::AttackFlag::kChargeAttack)) return true;
             const std::string_view eventName{ high->attackData->event.c_str() };
-            if (eventName.find("Sprint") != std::string_view::npos ||
-                eventName.find("sprint") != std::string_view::npos) {
-                return true;
-            }
+            return eventName.find("Sprint") != std::string_view::npos ||
+                   eventName.find("sprint") != std::string_view::npos;
         }
         return false;
     }
 
     [[nodiscard]] bool RollStrikeWindowOpen(std::chrono::steady_clock::time_point a_now)
     {
-        if (g_lastDodgeAt == std::chrono::steady_clock::time_point{}) return false;
-        return std::chrono::duration<float>(a_now - g_lastDodgeAt).count() <= ROLL_STRIKE_WINDOW;
+        return g_lastDodgeAt != std::chrono::steady_clock::time_point{} &&
+               std::chrono::duration<float>(a_now - g_lastDodgeAt).count() <= ROLL_STRIKE_WINDOW;
     }
 
     [[nodiscard]] bool IsTargetBleeding(RE::Actor* a_victim)
     {
         if (!a_victim) return false;
-        if (g_forms.bleedSpell && Hub::HasActiveEffectFrom(a_victim, g_forms.bleedSpell)) {
-            return true;
-        }
-        if (g_forms.stancesBleedSpell && Hub::HasActiveEffectFrom(a_victim, g_forms.stancesBleedSpell)) {
-            return true;
-        }
+        if (g_forms.bleedSpell && Hub::HasActiveEffectFrom(a_victim, g_forms.bleedSpell)) return true;
+        if (g_forms.stancesBleedSpell && Hub::HasActiveEffectFrom(a_victim, g_forms.stancesBleedSpell)) return true;
         if (g_forms.poeWeapBleed || g_forms.simonrimBleed) {
             if (auto* magicTarget = a_victim->AsMagicTarget()) {
                 RE::MagicItem* ignored{ nullptr };
-                if (g_forms.poeWeapBleed &&
-                    magicTarget->HasMagicEffectWithKeyword(g_forms.poeWeapBleed, std::addressof(ignored))) {
-                    return true;
-                }
-                if (g_forms.simonrimBleed &&
-                    magicTarget->HasMagicEffectWithKeyword(g_forms.simonrimBleed, std::addressof(ignored))) {
-                    return true;
-                }
+                if (g_forms.poeWeapBleed && magicTarget->HasMagicEffectWithKeyword(g_forms.poeWeapBleed, &ignored)) return true;
+                if (g_forms.simonrimBleed && magicTarget->HasMagicEffectWithKeyword(g_forms.simonrimBleed, &ignored)) return true;
             }
         }
         return false;
@@ -187,6 +166,10 @@ namespace
     void ApplyBleed(RE::Actor* a_khajiit, RE::Actor* a_victim)
     {
         if (!g_forms.bleedSpell) return;
+        if (Hub::IsBrawlActive(a_khajiit, a_victim)) {
+            Racials::Khajiit::DispelBleed(a_victim);
+            return;
+        }
         Hub::DispelEffectsFrom(a_victim, g_forms.bleedSpell);
         {
             OwnCastGuard guard;
@@ -224,6 +207,10 @@ namespace
 
     void UnleashArteryRend(RE::Actor* a_khajiit, RE::Actor* a_victim, const char* a_trigger, bool a_alreadyDead)
     {
+        if (Hub::IsBrawlActive(a_khajiit, a_victim)) {
+            Racials::Khajiit::DispelBleed(a_victim);
+            return;
+        }
         const auto now = std::chrono::steady_clock::now();
         const auto victimId = a_victim->GetFormID();
         const float currentStamina =
@@ -278,12 +265,9 @@ namespace Racials::Khajiit
         g_forms.perk = Hub::Resolve<RE::BGSPerk>("Apo_Prov_Khajiit_RhythmPerk", 0xB02, Hub::AB_PLUGIN);
         g_forms.pounceSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Khajiit_PounceSpell", 0xB07, Hub::AB_PLUGIN);
         g_forms.bleedSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Khajiit_BleedSpell", 0xB09, Hub::AB_PLUGIN);
-        g_forms.arterySelfSpell =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Khajiit_ArteryRendSelfSpell", 0xB0B, Hub::AB_PLUGIN);
-        g_forms.arteryDamageSpell =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Khajiit_ArteryRendDamageSpell", 0xB0D, Hub::AB_PLUGIN);
-        g_forms.arteryStaggerSpell =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Khajiit_ArteryRendStaggerSpell", 0xB0F, Hub::AB_PLUGIN);
+        g_forms.arterySelfSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Khajiit_ArteryRendSelfSpell", 0xB0B, Hub::AB_PLUGIN);
+        g_forms.arteryDamageSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Khajiit_ArteryRendDamageSpell", 0xB0D, Hub::AB_PLUGIN);
+        g_forms.arteryStaggerSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Khajiit_ArteryRendStaggerSpell", 0xB0F, Hub::AB_PLUGIN);
 
         // Optional keywords so Paths of Empyrean and Adamant weapon bleeds count for Artery Rend too
         g_forms.poeWeapBleed = RE::TESForm::LookupByEditorID<RE::BGSKeyword>("PoE_K_WeapBleed");
@@ -304,13 +288,11 @@ namespace Racials::Khajiit
     {
         g_lunarAV = RE::ActorValue::kNone;
         if (!a_avgPresent) return false;
-
         g_lunarAV = Hub::ResolveExtraValue("Apo_LunarRhythmStacks");
         if (g_lunarAV == RE::ActorValue::kNone) {
             logger::error("Racials: AVG did not know Apo_LunarRhythmStacks, Lunar Rhythm is inert.");
             return false;
         }
-
         logger::info("Racials: Lunar Rhythm resolved, av {}.", static_cast<int>(g_lunarAV));
         return true;
     }
@@ -320,12 +302,7 @@ namespace Racials::Khajiit
         g_castingOwnSpell = false;
         g_inArteryRendVictim = 0;
         g_arteryRendKilled = false;
-        g_lastDodgeAt = {};
-        g_lastDodgeGain = {};
-        g_lastFallbackEvadeAt = {};
-        g_lastSwingGain = {};
-        g_lastPounceAt = {};
-        g_reachedMaxAt = {};
+        g_lastDodgeAt = g_lastDodgeGain = g_lastFallbackEvadeAt = g_lastSwingGain = g_lastPounceAt = g_reachedMaxAt = {};
         g_stealthHits.clear();
         g_arteryHits.clear();
         g_recentKills.clear();
@@ -338,19 +315,15 @@ namespace Racials::Khajiit
 
     void DecayStep(RE::Actor* a_player)
     {
-        const auto stacks = Hub::GetStacks(a_player, g_lunarAV);
-        if (stacks > 0) {
-            Hub::SetStacks(a_player, g_lunarAV, stacks - 1, KHAJIIT_MAX_STACKS, "Lunar Rhythm",
-                           "cooling out of combat", false);
+        if (const auto stacks = Hub::GetStacks(a_player, g_lunarAV); stacks > 0) {
+            Hub::SetStacks(a_player, g_lunarAV, stacks - 1, KHAJIIT_MAX_STACKS, "Lunar Rhythm", "cooling out of combat",
+                           false);
         }
     }
 
     void OnLeaveCombat(RE::Actor* a_actor)
     {
-        if (a_actor == Hub::Player()) {
-            g_lastDodgeAt = {};
-            g_reachedMaxAt = {};
-        }
+        if (a_actor == Hub::Player()) g_lastDodgeAt = g_reachedMaxAt = {};
         Hub::SetStacks(a_actor, g_lunarAV, 0, KHAJIIT_MAX_STACKS, "Lunar Rhythm", "left combat", false);
     }
 
@@ -396,6 +369,11 @@ namespace Racials::Khajiit
         }
         if (!a_hit.weapon) return;
 
+        const bool inBrawl = Hub::IsBrawlActive(a_hit.aggressor, a_hit.victim);
+        if (inBrawl) {
+            DispelBleed(a_hit.victim);
+        }
+
         const bool sprintStrike = !Hub::IsTkDodgeInstalled() && IsSprintStrike(a_hit.aggressor);
         const auto victimId = a_hit.victim->GetFormID();
         // Any Weapon and Any Source let a ranged shot finish a bleeding target the way a power attack does
@@ -407,12 +385,14 @@ namespace Racials::Khajiit
             if (!ConsumeIfRecent(g_recentKills, victimId, now)) return;
             if (a_hit.sneakAttack) {
                 TriggerPounce(a_hit.aggressor, a_hit.victim, now);
-                logger::debug("power: Khajiit Onryo Dread triggered by one-shot stealth kill on {}",
-                              Hub::Who(a_hit.victim));
-                Hub::TriggerOnryoDread(a_hit.aggressor);
+                if (!inBrawl) {
+                    logger::debug("power: Khajiit Onryo Dread triggered by one-shot stealth kill on {}",
+                                  Hub::Who(a_hit.victim));
+                    Hub::TriggerOnryoDread(a_hit.aggressor);
+                }
                 return;
             }
-            if (IsKhajiitWeapon(a_hit.weapon) && g_lunarAV != RE::ActorValue::kNone &&
+            if (!inBrawl && IsKhajiitWeapon(a_hit.weapon) && g_lunarAV != RE::ActorValue::kNone &&
                 (a_hit.powerAttack || RollStrikeWindowOpen(now) || sprintStrike || rangedFinisher) &&
                 Hub::GetStacks(a_hit.aggressor, g_lunarAV) >= KHAJIIT_MAX_STACKS && IsTargetBleeding(a_hit.victim)) {
                 const bool afterMax = g_reachedMaxAt == std::chrono::steady_clock::time_point{} ||
@@ -429,7 +409,6 @@ namespace Racials::Khajiit
         }
 
         bool triggeredPounce = false;
-
         if (a_hit.sneakAttack) {
             PruneOld(g_stealthHits, now);
             g_stealthHits[victimId] = now;
@@ -438,25 +417,18 @@ namespace Racials::Khajiit
             // A normal follow-up hit wipes the stealth tag so a later kill doesn't fire Onryo Dread
             g_stealthHits.erase(victimId);
         }
-
         g_arteryHits.erase(victimId);
 
         const bool khajiitWeapon = IsKhajiitWeapon(a_hit.weapon);
         const bool clawOrDagger = IsClawOrDagger(a_hit.weapon);
 
-        if (khajiitWeapon && g_lunarAV != RE::ActorValue::kNone) {
+        if (!inBrawl && khajiitWeapon && g_lunarAV != RE::ActorValue::kNone) {
             const auto stacks = Hub::GetStacks(a_hit.aggressor, g_lunarAV);
             const bool isRollStrike = RollStrikeWindowOpen(now) || sprintStrike;
             if ((a_hit.powerAttack || isRollStrike || rangedFinisher) && stacks >= KHAJIIT_MAX_STACKS &&
                 IsTargetBleeding(a_hit.victim)) {
-                bool deferred = false;
-                if (g_reachedMaxAt != std::chrono::steady_clock::time_point{}) {
-                    const float sinceMax = std::chrono::duration<float>(now - g_reachedMaxAt).count();
-                    if (sinceMax < KHAJIIT_SWING_GAP) {
-                        logger::debug("power: Artery Rend deferred, {:.3f}s after reaching max stacks", sinceMax);
-                        deferred = true;
-                    }
-                }
+                const bool deferred = g_reachedMaxAt != std::chrono::steady_clock::time_point{} &&
+                                      std::chrono::duration<float>(now - g_reachedMaxAt).count() < KHAJIIT_SWING_GAP;
                 if (!deferred) {
                     UnleashArteryRend(a_hit.aggressor, a_hit.victim,
                                       a_hit.powerAttack ? "power attack"
@@ -468,7 +440,7 @@ namespace Racials::Khajiit
             }
         }
 
-        if (clawOrDagger && !a_hit.blocked) {
+        if (!inBrawl && clawOrDagger && !a_hit.blocked) {
             ApplyBleed(a_hit.aggressor, a_hit.victim);
             // Stamp the shared debounce so an enchantment or poison on this same light swing cannot trigger Artery Rend as a spell hit
             Hub::NoteMomentumChange();
@@ -497,9 +469,7 @@ namespace Racials::Khajiit
             }
 
             const auto before = Hub::GetStacks(a_hit.aggressor, g_lunarAV);
-            if (before < KHAJIIT_MAX_STACKS && before + gain >= KHAJIIT_MAX_STACKS) {
-                g_reachedMaxAt = now;
-            }
+            if (before < KHAJIIT_MAX_STACKS && before + gain >= KHAJIIT_MAX_STACKS) g_reachedMaxAt = now;
             AddStacks(a_hit.aggressor, gain, reason);
         }
     }
@@ -507,32 +477,24 @@ namespace Racials::Khajiit
     void OnMagicEffectApply(const Internal::MagicEffectApplyContext& a_apply)
     {
         if (g_castingOwnSpell || !a_apply.casterIsPlayer || !a_apply.liveVictim || !a_apply.effect) return;
-
         // Track external bleeds recognized by Artery Rend so Khajiit see bleeding targets even without claws or daggers
+        float duration = 0.0f;
         if (g_forms.stancesBleedSpell && g_forms.stancesBleedEffect && a_apply.effect == g_forms.stancesBleedEffect) {
-            if (Hub::HasPerk(a_apply.caster, g_forms.perk)) {
-                TargetOverlay::Track(a_apply.target, TargetOverlay::Kind::kKhajiitBleed, nullptr, 10.0f);
-            }
-            return;
+            duration = 10.0f;
+        } else if (g_forms.poeWeapBleed && a_apply.effect->HasKeyword(g_forms.poeWeapBleed)) {
+            duration = 7.0f;
+        } else if (g_forms.simonrimBleed && a_apply.effect->HasKeyword(g_forms.simonrimBleed)) {
+            duration = 5.0f;
         }
-        if (g_forms.poeWeapBleed && a_apply.effect->HasKeyword(g_forms.poeWeapBleed)) {
-            if (Hub::HasPerk(a_apply.caster, g_forms.perk)) {
-                TargetOverlay::Track(a_apply.target, TargetOverlay::Kind::kKhajiitBleed, nullptr, 7.0f);
-            }
-            return;
-        }
-        if (g_forms.simonrimBleed && a_apply.effect->HasKeyword(g_forms.simonrimBleed)) {
-            if (Hub::HasPerk(a_apply.caster, g_forms.perk)) {
-                TargetOverlay::Track(a_apply.target, TargetOverlay::Kind::kKhajiitBleed, nullptr, 5.0f);
-            }
+        if (duration > 0.0f && Hub::HasPerk(a_apply.caster, g_forms.perk)) {
+            TargetOverlay::Track(a_apply.target, TargetOverlay::Kind::kKhajiitBleed, nullptr, duration);
         }
     }
 
     Hub::EffectTiming BleedTiming(RE::Actor* a_victim)
     {
         Hub::EffectTiming best;
-        if (!a_victim) return best;
-        auto* magicTarget = a_victim->AsMagicTarget();
+        auto* magicTarget = a_victim ? a_victim->AsMagicTarget() : nullptr;
         auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
         if (!effects) return best;
 
@@ -551,9 +513,8 @@ namespace Racials::Khajiit
             }
             if (!matched) continue;
             const float remaining = std::max(0.0f, effect->duration - effect->elapsedSeconds);
-            const float frac = std::clamp(remaining / effect->duration, 0.0f, 1.0f);
             if (best.fraction < 0.0f || remaining > best.remaining) {
-                best.fraction = frac;
+                best.fraction = std::clamp(remaining / effect->duration, 0.0f, 1.0f);
                 best.remaining = remaining;
             }
         }
@@ -576,20 +537,32 @@ namespace Racials::Khajiit
 
         if (ConsumeIfRecent(g_arteryHits, victimId, now)) {
             g_stealthHits.erase(victimId);
-            logger::debug("power: Khajiit Onryo Dread triggered by Artery Rend kill on {}", Hub::Who(a_victim));
-            Hub::TriggerOnryoDread(a_player, false, true);
+            if (!Hub::IsBrawlActive(a_player, a_victim)) {
+                logger::debug("power: Khajiit Onryo Dread triggered by Artery Rend kill on {}", Hub::Who(a_victim));
+                Hub::TriggerOnryoDread(a_player, false, true);
+            }
             return;
         }
 
         if (ConsumeIfRecent(g_stealthHits, victimId, now)) {
-            logger::debug("power: Khajiit Onryo Dread triggered by stealth kill on {}", Hub::Who(a_victim));
-            Hub::TriggerOnryoDread(a_player, false, true);
+            if (!Hub::IsBrawlActive(a_player, a_victim)) {
+                logger::debug("power: Khajiit Onryo Dread triggered by stealth kill on {}", Hub::Who(a_victim));
+                Hub::TriggerOnryoDread(a_player, false, true);
+            }
             return;
         }
 
         // Hold onto fresh kills briefly in case the killing blow's TESHitEvent arrives after TESDeathEvent
         PruneOld(g_recentKills, now);
         g_recentKills[victimId] = now;
+    }
+
+    void DispelBleed(RE::Actor* a_victim)
+    {
+        if (!a_victim || !g_forms.bleedSpell || !Hub::HasActiveEffectFrom(a_victim, g_forms.bleedSpell)) return;
+        Hub::DispelEffectsFrom(a_victim, g_forms.bleedSpell);
+        TargetOverlay::Untrack(a_victim);
+        logger::debug("brawl: dispelled active Khajiit Bleed from {}", Hub::Who(a_victim));
     }
 
     bool ReadHud(RE::Actor* a_player, Hud::Reading& a_out)
@@ -607,8 +580,7 @@ namespace Racials::Khajiit
         if (g_forms.pounceSpell) {
             const auto pounce = Hub::ActiveEffectTiming(a_player, g_forms.pounceSpell);
             if (pounce.fraction >= 0.0f) {
-                a_out.crisis = true;
-                a_out.ticking = true;
+                a_out.crisis = a_out.ticking = true;
                 a_out.timerFrac = pounce.fraction;
                 a_out.timerSeconds = pounce.remaining;
             }
@@ -618,11 +590,10 @@ namespace Racials::Khajiit
 
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out)
     {
-        const auto now = std::chrono::steady_clock::now();
         a_out.lunarRhythmReady = Hub::IsAvgInstalled() && g_lunarAV != RE::ActorValue::kNone;
         a_out.lunarRhythmStacks = Hub::GetStacks(a_player, g_lunarAV);
         a_out.pounceActive = g_forms.pounceSpell && Hub::HasActiveEffectFrom(a_player, g_forms.pounceSpell);
-        a_out.rollStrikeWindowActive = RollStrikeWindowOpen(now);
+        a_out.rollStrikeWindowActive = RollStrikeWindowOpen(std::chrono::steady_clock::now());
     }
 
     void DebugSetStacks(std::int32_t a_value)
@@ -641,7 +612,7 @@ namespace Racials::Khajiit
         return true;
     }
 
-    // Weapon hits go through OnHitDealt; offensive magic bleeds the target or spends Artery Rend at five stacks, and bashes add a stack
+    // Weapon hits go through OnHitDealt; offensive magic builds Lunar Rhythm or spends Artery Rend on an already-bleeding target, and never applies Khajiit Bleed
     bool OnAnySource(const Internal::AnySourceContext& a_ctx)
     {
         if (g_castingOwnSpell || g_lunarAV == RE::ActorValue::kNone || !Hub::HasPerk(a_ctx.player, g_forms.perk)) {
@@ -651,8 +622,11 @@ namespace Racials::Khajiit
 
         const auto now = std::chrono::steady_clock::now();
         const auto stacks = Hub::GetStacks(a_ctx.player, g_lunarAV);
-        bool acted = false;
-        if (a_ctx.magic) {
+        const bool inBrawl = Hub::IsBrawlActive(a_ctx.player, a_ctx.victim);
+        if (inBrawl) {
+            DispelBleed(a_ctx.victim);
+        }
+        if (a_ctx.magic && !inBrawl) {
             const bool afterMax = g_reachedMaxAt == std::chrono::steady_clock::time_point{} ||
                                   std::chrono::duration<float>(now - g_reachedMaxAt).count() >= KHAJIIT_SWING_GAP;
             if (stacks >= KHAJIIT_MAX_STACKS && afterMax && IsTargetBleeding(a_ctx.victim)) {
@@ -660,11 +634,9 @@ namespace Racials::Khajiit
                 UnleashArteryRend(a_ctx.player, a_ctx.victim, "offensive spell", false);
                 return true;
             }
-            ApplyBleed(a_ctx.player, a_ctx.victim);
-            acted = true;
         }
 
-        if (stacks >= KHAJIIT_MAX_STACKS) return acted;
+        if (stacks >= KHAJIIT_MAX_STACKS) return false;
         if (stacks + 1 >= KHAJIIT_MAX_STACKS) {
             g_reachedMaxAt = now;
         }

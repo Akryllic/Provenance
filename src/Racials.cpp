@@ -495,6 +495,7 @@ namespace Racials
         g_tkDodgeInstalled = GetModuleHandleA("TK_Dodge_RE.dll") != nullptr;
         logger::info("Racials: TK Dodge RE {}.", g_tkDodgeInstalled ? "detected" : "not found, native fallback active");
         Hub::ResolveOwnFile();
+        Hub::LoadCombatGuardForms();
         Hub::ReconcileSurvivalCarryWeight();
         Hub::ReconcilePlayerBaseOffsets(g_sharedForms.playerStatsAb, true);
 

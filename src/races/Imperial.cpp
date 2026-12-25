@@ -238,7 +238,7 @@ namespace Racials::Imperial
         const auto stacks = Hub::GetStacks(a_hit.aggressor, g_legionAV);
 
         // Skip hits from the same swing that just hit five stacks, otherwise the fifth stack spends itself
-        if ((isBash || isMeleePower) && stacks >= IMPERIAL_MAX_STACKS) {
+        if ((isBash || isMeleePower) && stacks >= IMPERIAL_MAX_STACKS && !Hub::IsBrawlActive(a_hit.aggressor, a_hit.victim)) {
             if (g_reachedMaxAt != std::chrono::steady_clock::time_point{}) {
                 const float sinceMax = std::chrono::duration<float>(now - g_reachedMaxAt).count();
                 if (sinceMax < LEGION_SWING_GAP) {

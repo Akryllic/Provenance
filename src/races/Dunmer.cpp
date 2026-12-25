@@ -249,7 +249,7 @@ namespace
 
     void TryAshBrandHit(RE::Actor* a_dunmer, RE::Actor* a_victim)
     {
-        if (g_ashBrandTier <= 0 || !g_forms.ashBrandBuffSpell) return;
+        if (g_ashBrandTier <= 0 || !g_forms.ashBrandBuffSpell || Hub::IsBrawlActive(a_dunmer, a_victim)) return;
         if (!Hub::HasActiveEffectFrom(a_dunmer, g_forms.ashBrandBuffSpell)) {
             g_ashBrandTier = 0;
             return;
@@ -343,23 +343,13 @@ namespace Racials::Dunmer
         g_forms = {};
         g_forms.perk = Hub::Resolve<RE::BGSPerk>("Apo_Prov_Dunmer_FlamePerk", 0xA02, Hub::AB_PLUGIN);
         g_forms.magicDamageFire = Hub::Resolve<RE::BGSKeyword>("MagicDamageFire", 0x1CEAD, Hub::SKYRIM_ESM);
-
-        g_forms.ashBrandBuffSpell =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandBuffSpell", 0xA04, Hub::AB_PLUGIN);
-        g_forms.ashBrandHitSpells[0] =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandHitSpell1", 0xA06, Hub::AB_PLUGIN);
-        g_forms.ashBrandHitSpells[1] =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandHitSpell2", 0xA07, Hub::AB_PLUGIN);
-        g_forms.ashBrandHitSpells[2] =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandHitSpell3", 0xA08, Hub::AB_PLUGIN);
-
-        g_forms.carrySpells[0] =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_CinderCarrySpell1", 0xA17, Hub::AB_PLUGIN);
-        g_forms.carrySpells[1] =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_CinderCarrySpell2", 0xA19, Hub::AB_PLUGIN);
-        g_forms.carrySpells[2] =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_CinderCarrySpell3", 0xA1B, Hub::AB_PLUGIN);
-
+        g_forms.ashBrandBuffSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandBuffSpell", 0xA04, Hub::AB_PLUGIN);
+        g_forms.ashBrandHitSpells[0] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandHitSpell1", 0xA06, Hub::AB_PLUGIN);
+        g_forms.ashBrandHitSpells[1] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandHitSpell2", 0xA07, Hub::AB_PLUGIN);
+        g_forms.ashBrandHitSpells[2] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandHitSpell3", 0xA08, Hub::AB_PLUGIN);
+        g_forms.carrySpells[0] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_CinderCarrySpell1", 0xA17, Hub::AB_PLUGIN);
+        g_forms.carrySpells[1] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_CinderCarrySpell2", 0xA19, Hub::AB_PLUGIN);
+        g_forms.carrySpells[2] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_CinderCarrySpell3", 0xA1B, Hub::AB_PLUGIN);
         Pyre::LoadForms();
     }
 
@@ -367,13 +357,11 @@ namespace Racials::Dunmer
     {
         g_cinderEdgeAV = RE::ActorValue::kNone;
         if (!a_avgPresent) return false;
-
         g_cinderEdgeAV = Hub::ResolveExtraValue("Apo_CinderEdgeStacks");
         if (g_cinderEdgeAV == RE::ActorValue::kNone) {
             logger::error("Racials: AVG did not know Apo_CinderEdgeStacks, Cinder-Edge is inert.");
             return false;
         }
-
         logger::info("Racials: Cinder-Edge resolved, av {}.", static_cast<int>(g_cinderEdgeAV));
         return true;
     }
@@ -387,16 +375,12 @@ namespace Racials::Dunmer
     {
         g_castingOwnSpell = false;
         g_checkOrphanedBuffs = true;
-        g_lastGain = {};
-        g_reachedMaxFromCastAt = {};
-        g_lastMagicSearAt = {};
-        g_ashBrandIgnitedAt = {};
+        g_lastGain = g_reachedMaxFromCastAt = g_lastMagicSearAt = g_ashBrandIgnitedAt = {};
         g_ashBrandTier = 0;
         g_carryMagic = nullptr;
         g_carryElapsed = 0.0f;
         g_carryHitReceived = false;
         g_carryHitElapsed = 0.0f;
-
         if (auto* player = Hub::Player()) {
             ClearAshBrand(player, "loaded game");
             ClearCarry(player, "loaded game");

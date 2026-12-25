@@ -39,14 +39,6 @@ namespace
         return ok;
     }
 
-    [[nodiscard]] bool IsBowWeapon(RE::TESObjectWEAP* a_weapon)
-    {
-        if (!a_weapon) return false;
-        if (a_weapon->IsBow() || a_weapon->IsCrossbow()) return true;
-        auto* kw = Hub::WeapTypeBow();
-        return kw && a_weapon->HasKeyword(kw);
-    }
-
     [[nodiscard]] bool TagLooksLikeDodge(const RE::BSFixedString& a_tag)
     {
         const char* tag = a_tag.c_str();
@@ -160,6 +152,9 @@ namespace
             // The player's own fall is handled by the update tick; the player barely ever appears in a combat event
             // Reset whoever left combat, not just the player
             if (a_event->newState != RE::ACTOR_COMBAT_STATE::kNone) {
+                if (actor != Hub::Player() && Hub::IsBrawlActive(Hub::Player(), actor)) {
+                    Racials::Khajiit::DispelBleed(actor);
+                }
                 return RE::BSEventNotifyControl::kContinue;
             }
 
@@ -244,16 +239,18 @@ namespace
                 return RE::BSEventNotifyControl::kContinue;
             }
 
-            auto* source = a_event->source ? RE::TESForm::LookupByID(a_event->source) : nullptr;
-            auto* weapon = source ? source->As<RE::TESObjectWEAP>() : nullptr;
+            const auto classified = Hub::ClassifyPhysicalHit(*a_event, aggressor);
+            auto* source = classified.source;
+            auto* weapon = classified.weapon;
             const bool blocked = a_event->flags.all(RE::TESHitEvent::Flag::kHitBlocked);
-            const bool meleeWeaponHit = weapon && weapon->IsMelee();
+            const bool meleeWeaponHit = classified.meleeWeaponHit;
 
             if (aggressor) {
                 Hub::HitContext hit;
                 hit.aggressor = aggressor;
                 hit.victim = victim;
                 hit.source = source;
+                hit.projectile = classified.projectile;
                 hit.weapon = weapon;
                 hit.byPlayer = byPlayer;
                 hit.blocked = blocked;
@@ -261,9 +258,9 @@ namespace
                 hit.powerAttack = a_event->flags.all(RE::TESHitEvent::Flag::kPowerAttack);
                 // TESHitEvent flags carry stealth attacks directly (powerof3/PapyrusExtenderSSE/src/Game/HookedEventHandler.cpp:82)
                 hit.sneakAttack = a_event->flags.all(RE::TESHitEvent::Flag::kSneakAttack);
-                // projectile is 0 on almost every arrow hit, so the weapon type is the only way to tell
                 hit.meleeWeaponHit = meleeWeaponHit;
-                hit.bowHit = weapon && !hit.bashed && IsBowWeapon(weapon);
+                hit.bowHit = classified.bowHit;
+                hit.spellPollutedWeapon = classified.spellPollutedWeapon;
 
                 // A corpse is not a fight, so it feeds neither stacks nor lifesteal
                 hit.liveVictim = victim && victim != aggressor && !victim->IsDead();
@@ -271,10 +268,11 @@ namespace
                 // While the hit log is counting down these go out at info, so a short capture doesn't need debug turned on
                 if (byPlayer && (g_hitLogRemaining > 0 || spdlog::should_log(spdlog::level::debug))) {
                     const auto line = std::format(
-                        "hit: source {:08X} {} \"{}\" | projectile {:08X} | victim {:08X} \"{}\" live={} | melee={} bow={} bash={} power={} sneak={} blocked={}",
+                        "hit: source {:08X} {} \"{}\" | projectile {:08X} | victim {:08X} \"{}\" live={} | melee={} bow={} bash={} power={} sneak={} blocked={} polluted={}",
                         a_event->source, Hub::SourceKind(source), source ? source->GetName() : "", a_event->projectile,
                         victim ? victim->GetFormID() : 0, Hub::Who(victim), hit.liveVictim,
-                        hit.meleeWeaponHit, hit.bowHit, hit.bashed, hit.powerAttack, hit.sneakAttack, blocked);
+                        hit.meleeWeaponHit, hit.bowHit, hit.bashed, hit.powerAttack, hit.sneakAttack, blocked,
+                        hit.spellPollutedWeapon);
                     if (g_hitLogRemaining > 0) {
                         --g_hitLogRemaining;
                         logger::info("{} | {} left", line, g_hitLogRemaining);

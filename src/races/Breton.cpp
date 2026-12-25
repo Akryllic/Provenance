@@ -238,6 +238,7 @@ namespace
 
     void UnleashCounterSeal(RE::Actor* a_breton, RE::Actor* a_victim, const char* a_trigger, bool a_carrySpellPower)
     {
+        if (Hub::IsBrawlActive(a_breton, a_victim)) return;
         Hub::SetStacks(a_breton, g_riposteAV, 0, BRETON_MAX_STACKS, "Direnni Riposte",
                        "spent on Lion's Counter-Seal");
         g_stackRemaining = 0.0f;
@@ -279,6 +280,7 @@ namespace
 
     void DeferCounterSeal(RE::Actor* a_breton, RE::Actor* a_victim, const char* a_trigger, bool a_carrySpellPower)
     {
+        if (Hub::IsBrawlActive(a_breton, a_victim)) return;
         // Both weapon hits and weapon enchantments fire before ModAttackDamage finishes, so defer the spend one task tick so 3-stack hits keep +24%
         // Stamp the shared debounce now so an Any Source task from the same hit cannot gain before the spend runs
         Hub::NoteMomentumChange();
@@ -294,11 +296,11 @@ namespace
                 if (!player || !Hub::HasPerk(player, g_forms.perk)) return;
                 if (Hub::GetStacks(player, g_riposteAV) < BRETON_MAX_STACKS) return;
                 auto victimRef = victimHandle.get();
+                if (Hub::IsBrawlActive(player, victimRef.get())) return;
                 UnleashCounterSeal(player, victimRef.get(), a_trigger, a_carrySpellPower);
             });
             return;
         }
-
         UnleashCounterSeal(a_breton, a_victim, a_trigger, a_carrySpellPower);
     }
 
@@ -315,28 +317,18 @@ namespace
         RE::BSEventNotifyControl ProcessEvent(const RE::TESMagicWardHitEvent* a_event,
                                               RE::BSTEventSource<RE::TESMagicWardHitEvent>*) override
         {
-            if (!a_event || !Hub::IsReady()) {
+            if (!a_event || !Hub::IsReady() || a_event->status != RE::MagicSystem::WardState::kAbsorb) {
                 return RE::BSEventNotifyControl::kContinue;
             }
-            if (a_event->status != RE::MagicSystem::WardState::kAbsorb) {
-                return RE::BSEventNotifyControl::kContinue;
-            }
-
             auto* victim = a_event->target ? a_event->target->As<RE::Actor>() : nullptr;
-            if (!victim || victim != Hub::Player()) {
+            if (!victim || victim != Hub::Player() || (a_event->caster && a_event->caster.get() == victim)) {
                 return RE::BSEventNotifyControl::kContinue;
             }
-            if (a_event->caster && a_event->caster.get() == victim) {
-                return RE::BSEventNotifyControl::kContinue;
-            }
-
             // Friendly projectiles hitting a Ward also emit kAbsorb, so check the spell for a hostile effect
             auto* magic = a_event->spell ? RE::TESForm::LookupByID<RE::MagicItem>(a_event->spell) : nullptr;
-            if (!MagicItemIsHostile(magic)) {
-                return RE::BSEventNotifyControl::kContinue;
+            if (MagicItemIsHostile(magic)) {
+                BuildRiposteStack(victim, "spell absorbed by Ward");
             }
-
-            BuildRiposteStack(victim, "spell absorbed by Ward");
             return RE::BSEventNotifyControl::kContinue;
         }
     };
@@ -346,25 +338,15 @@ namespace
                          const RE::Effect* a_effect)
     {
         const bool absorbed = g_checkAbsorb(a_this, a_actor, a_magicItem, a_effect);
-        if (!absorbed || !Hub::IsReady() || !a_this) {
-            return absorbed;
-        }
-
+        if (!absorbed || !Hub::IsReady() || !a_this) return absorbed;
         auto* victim = a_this->GetTargetAsActor();
-        if (!victim || victim != Hub::Player()) {
-            return absorbed;
-        }
         // Skip self-casts and friendly effects so own summons or ally heals never feed stacks
-        if (a_actor == victim) {
-            return absorbed;
-        }
+        if (!victim || victim != Hub::Player() || a_actor == victim) return absorbed;
         const bool hostile = (a_effect && a_effect->baseEffect && a_effect->baseEffect->IsHostile()) ||
                              MagicItemIsHostile(a_magicItem);
-        if (!hostile) {
-            return absorbed;
+        if (hostile) {
+            BuildRiposteStack(victim, "innate Spell Absorption");
         }
-
-        BuildRiposteStack(victim, "innate Spell Absorption");
         return absorbed;
     }
 }
@@ -375,15 +357,11 @@ namespace Racials::Breton
     {
         g_forms = {};
         g_forms.perk = Hub::Resolve<RE::BGSPerk>("Apo_Prov_Breton_RipostePerk", 0xB82, Hub::AB_PLUGIN);
-        g_forms.counterSealSelfSpell =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Breton_CounterSealSelfSpell", 0xB84, Hub::AB_PLUGIN);
-        g_forms.counterSealTargetSpell =
-            Hub::Resolve<RE::SpellItem>("Apo_Prov_Breton_CounterSealTargetSpell", 0xB87, Hub::AB_PLUGIN);
+        g_forms.counterSealSelfSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Breton_CounterSealSelfSpell", 0xB84, Hub::AB_PLUGIN);
+        g_forms.counterSealTargetSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Breton_CounterSealTargetSpell", 0xB87, Hub::AB_PLUGIN);
         g_forms.carrySpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Breton_CarrySpell", 0xB8A, Hub::AB_PLUGIN);
-        g_forms.drainEffect =
-            Hub::Resolve<RE::EffectSetting>("Apo_Prov_Breton_CounterSealDrainEffect", 0xB88, Hub::AB_PLUGIN);
-        g_forms.silenceEffect =
-            Hub::Resolve<RE::EffectSetting>("Apo_Prov_Breton_CounterSealSilenceEffect", 0xB89, Hub::AB_PLUGIN);
+        g_forms.drainEffect = Hub::Resolve<RE::EffectSetting>("Apo_Prov_Breton_CounterSealDrainEffect", 0xB88, Hub::AB_PLUGIN);
+        g_forms.silenceEffect = Hub::Resolve<RE::EffectSetting>("Apo_Prov_Breton_CounterSealSilenceEffect", 0xB89, Hub::AB_PLUGIN);
 
         // Optional interop for Spell Absorption Rework, which flags spells NoAbsorb and marks hostile hits with its own effects
         if (auto* data = RE::TESDataHandler::GetSingleton();
@@ -401,13 +379,11 @@ namespace Racials::Breton
     {
         g_riposteAV = RE::ActorValue::kNone;
         if (!a_avgPresent) return false;
-
         g_riposteAV = Hub::ResolveExtraValue("Apo_DirenniRiposteStacks");
         if (g_riposteAV == RE::ActorValue::kNone) {
             logger::error("Racials: AVG did not know Apo_DirenniRiposteStacks, Direnni Riposte is inert.");
             return false;
         }
-
         logger::info("Racials: Direnni Riposte resolved, av {}.", static_cast<int>(g_riposteAV));
         return true;
     }
@@ -417,12 +393,10 @@ namespace Racials::Breton
         if (auto* holder = RE::ScriptEventSourceHolder::GetSingleton()) {
             holder->AddEventSink<RE::TESMagicWardHitEvent>(WardHitSink::GetSingleton());
         }
-
         if (!g_hooksInstalled) {
             g_hooksInstalled = true;
             REL::Relocation<std::uintptr_t> magicTargetVtbl{ RE::PlayerCharacter::VTABLE[4] };
             g_checkAbsorb = magicTargetVtbl.write_vfunc(0x0B, HookCheckAbsorb);
-
             logger::info("Racials: Breton ward sink and CheckAbsorb vtable hook registered.");
         }
     }
@@ -430,46 +404,28 @@ namespace Racials::Breton
     bool ShouldRefuseCast(RE::ActorMagicCaster* a_caster, RE::MagicItem* a_spell,
                           RE::MagicSystem::CannotCastReason* a_reason)
     {
-        if (!g_anySilenced.load(std::memory_order_acquire)) {
-            return false;
-        }
-        if (!a_caster || !a_caster->actor || a_caster->flags.any(RE::ActorMagicCaster::Flags::kSkipCheckCast)) {
-            return false;
-        }
+        if (!g_anySilenced.load(std::memory_order_acquire)) return false;
+        if (!a_caster || !a_caster->actor || a_caster->flags.any(RE::ActorMagicCaster::Flags::kSkipCheckCast)) return false;
         auto* spell = a_spell ? a_spell : a_caster->currentSpell;
-        if (!spell || !IsSilencedSpellType(spell->GetSpellType()) || !IsActorSilenced(a_caster->actor)) {
-            return false;
-        }
-        if (a_reason) {
-            *a_reason = RE::MagicSystem::CannotCastReason::kOK;
-        }
+        if (!spell || !IsSilencedSpellType(spell->GetSpellType()) || !IsActorSilenced(a_caster->actor)) return false;
+        if (a_reason) *a_reason = RE::MagicSystem::CannotCastReason::kOK;
         return true;
     }
 
     void OnGameLoaded()
     {
         ++g_sessionId;
-        g_castingOwnSpell = false;
-        g_counterSealPending = false;
-        g_checkOrphanedCarry = true;
-        g_checkSavedRiposte = true;
-        g_stackTimerArmed = false;
-        g_carryActive = false;
-        g_stackRemaining = 0.0f;
+        g_castingOwnSpell = g_counterSealPending = g_stackTimerArmed = g_carryActive = false;
+        g_checkOrphanedCarry = g_checkSavedRiposte = true;
+        g_stackRemaining = g_carryRemaining = 0.0f;
         g_stackTimerMax = RIPOSTE_DURATION;
-        g_carryRemaining = 0.0f;
-        g_lastGain = {};
-        g_reachedMaxAt = {};
-
+        g_lastGain = g_reachedMaxAt = {};
         {
             std::scoped_lock lock(g_silenceMutex);
             g_silencedRemaining.clear();
             g_anySilenced.store(false, std::memory_order_release);
         }
-
-        if (auto* player = Hub::Player()) {
-            ClearCarry(player, "loaded game");
-        }
+        if (auto* player = Hub::Player()) ClearCarry(player, "loaded game");
     }
 
     void OnTick(RE::Actor* a_player, float a_delta)

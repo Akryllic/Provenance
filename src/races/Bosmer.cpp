@@ -83,7 +83,7 @@ namespace
     bool ApplyMark(RE::Actor* a_bosmer, RE::Actor* a_victim)
     {
         const bool wasMarked = g_forms.markSpell && Hub::HasActiveEffectFrom(a_victim, g_forms.markSpell);
-        if (!g_forms.markSpell) return wasMarked;
+        if (!g_forms.markSpell || Hub::IsBrawlActive(a_bosmer, a_victim)) return wasMarked;
 
         {
             OwnCastGuard guard;

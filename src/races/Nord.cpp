@@ -103,7 +103,7 @@ namespace
     }
 
     // Read before the bump, so the attack that only reaches five stacks does not count as a five stack attack
-    void BuildMettle(RE::Actor* a_nord, bool a_powerAttack, const char* a_why)
+    void BuildMettle(RE::Actor* a_nord, RE::Actor* a_victim, bool a_powerAttack, const char* a_why)
     {
         const auto now = std::chrono::steady_clock::now();
         const float since = std::chrono::duration<float>(now - g_mettleLastSwing).count();
@@ -115,7 +115,7 @@ namespace
 
         const bool atMax = Hub::GetStacks(a_nord, g_mettleAV) >= NORD_MAX_STACKS;
         Hub::BumpStacks(a_nord, g_mettleAV, NORD_MAX_STACKS, "Sovngarde's Mettle", a_why);
-        if (a_powerAttack && atMax) {
+        if (a_powerAttack && atMax && !Hub::IsBrawlActive(a_nord, a_victim)) {
             Hub::TriggerOnryoDread(a_nord);
         }
     }
@@ -199,7 +199,7 @@ namespace Racials::Nord
         // A blocked blow still counts here, only a miss builds nothing
         if ((a_hit.powerAttack || a_hit.bashed) && (a_hit.meleeWeaponHit || a_hit.bashed) && a_hit.liveVictim &&
             Hub::HasPerk(a_hit.aggressor, g_forms.perk)) {
-            BuildMettle(a_hit.aggressor, a_hit.powerAttack,
+            BuildMettle(a_hit.aggressor, a_hit.victim, a_hit.powerAttack,
                         a_hit.powerAttack ? (a_hit.bashed ? "power bash landed" : "power attack landed")
                                           : "bash landed");
         }
