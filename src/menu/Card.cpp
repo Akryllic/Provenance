@@ -58,15 +58,15 @@ namespace MenuDetail
         // Matches Apo_Prov_Core_PlayerStatsAb so My Bloodline displays true starting pools while RACE::DATA stays 50/50/50
         constexpr RaceStatOffset PLAYER_RACE_OFFSETS[] = {
             { "ArgonianRace", 15.0f, 30.0f, 30.0f },
-            { "BretonRace", 5.0f, 60.0f, 5.0f },
+            { "BretonRace", 5.0f, 65.0f, 5.0f },
             { "DarkElfRace", 15.0f, 45.0f, 15.0f },
-            { "HighElfRace", 0.0f, 70.0f, 0.0f },
-            { "ImperialRace", 20.0f, 45.0f, 20.0f },
-            { "KhajiitRace", 5.0f, 30.0f, 35.0f },
-            { "NordRace", 30.0f, 20.0f, 30.0f },
-            { "OrcRace", 45.0f, 0.0f, 25.0f },
-            { "RedguardRace", 20.0f, 20.0f, 30.0f },
-            { "WoodElfRace", 10.0f, 40.0f, 30.0f },
+            { "HighElfRace", 0.0f, 75.0f, 0.0f },
+            { "ImperialRace", 20.0f, 40.0f, 15.0f },
+            { "KhajiitRace", 5.0f, 30.0f, 40.0f },
+            { "NordRace", 30.0f, 15.0f, 30.0f },
+            { "OrcRace", 45.0f, 0.0f, 30.0f },
+            { "RedguardRace", 20.0f, 20.0f, 35.0f },
+            { "WoodElfRace", 10.0f, 35.0f, 30.0f },
         };
 
         [[nodiscard]] RaceStatOffset RacialOffsetFor(std::string_view a_baseRace)

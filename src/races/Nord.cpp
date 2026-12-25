@@ -1,7 +1,9 @@
 #include "PCH.h"
 #include "RacialsInternal.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 
 #include "Menu.h"
 #include "Notify.h"
@@ -13,6 +15,9 @@ namespace
 
     constexpr std::int32_t NORD_MAX_STACKS = 5;
     constexpr float NORD_CRISIS_HEALTH = 0.30f;
+    constexpr float CRISIS_STAMINA_PCT = 0.60f;
+    constexpr float CRISIS_STAMINA_MIN = 100.0f;
+    constexpr float CRISIS_STAMINA_MAX = 240.0f;
 
     // A swing that strikes several actors sends a hit for each, and it is still one attack
     constexpr float METTLE_SWING_GAP = 0.25f;
@@ -24,6 +29,7 @@ namespace
     {
         RE::BGSPerk* perk{ nullptr };
         RE::SpellItem* crisis{ nullptr };
+        RE::SpellItem* crisisStamina{ nullptr };
         RE::SpellItem* thuumRekindled{ nullptr };
     };
 
@@ -96,10 +102,17 @@ namespace
         g_crisisUsedThisFight = true;
         Hub::RecordCrisisSurge();
         Hub::WakeOutOfCombat();
+        const float rawMax = a_player->GetActorValueMax(RE::ActorValue::kStamina);
+        const float maxStam = std::isfinite(rawMax) ? std::max(0.0f, rawMax) : 0.0f;
+        const float stamRestore = std::clamp(maxStam * CRISIS_STAMINA_PCT, CRISIS_STAMINA_MIN, CRISIS_STAMINA_MAX);
         Hub::CastOn(g_forms.crisis, a_player, a_player);
+        if (g_forms.crisisStamina) {
+            Hub::CastOnWithMagnitude(g_forms.crisisStamina, a_player, a_player, stamRestore);
+        }
         Vfx::PlayNordCrisis(a_player);
         Notify::Show(CRISIS_MESSAGE);
-        logger::debug("power: Nord crisis answered, health below {:.0f}%", NORD_CRISIS_HEALTH * 100.0f);
+        logger::debug("power: Nord crisis answered (+{:.1f} Stamina), health below {:.0f}%", stamRestore,
+                      NORD_CRISIS_HEALTH * 100.0f);
     }
 
     // Read before the bump, so the attack that only reaches five stacks does not count as a five stack attack
@@ -128,6 +141,8 @@ namespace Racials::Nord
         g_forms = {};
         g_forms.perk = Hub::Resolve<RE::BGSPerk>("Apo_Prov_Nord_MettlePerk", 0x882, Hub::AB_PLUGIN);
         g_forms.crisis = Hub::Resolve<RE::SpellItem>("Apo_Prov_Nord_CrisisSpell", 0x885, Hub::AB_PLUGIN);
+        g_forms.crisisStamina =
+            Hub::Resolve<RE::SpellItem>("Apo_Prov_Nord_CrisisStaminaSpell", 0x88E, Hub::AB_PLUGIN);
         g_forms.thuumRekindled =
             Hub::Resolve<RE::SpellItem>("Apo_Prov_Nord_ThuumRekindledSpell", 0x888, Hub::AB_PLUGIN);
     }

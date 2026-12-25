@@ -163,6 +163,8 @@ namespace Racials::Internal
 
     [[nodiscard]] RE::HighProcessData* VoiceBlock(RE::Actor* a_actor);
     [[nodiscard]] bool HasActiveEffectFrom(RE::Actor* a_actor, RE::MagicItem* a_spell);
+    [[nodiscard]] bool HasAnyEffectNodeFrom(RE::Actor* a_actor, const RE::MagicItem* a_spell);
+    [[nodiscard]] bool HasStalePermanentAbilityMagnitude(RE::Actor* a_player, RE::SpellItem* a_ability);
     [[nodiscard]] EffectTiming ActiveEffectTiming(RE::Actor* a_actor, RE::MagicItem* a_spell);
     [[nodiscard]] float ActiveEffectRemainingFraction(RE::Actor* a_actor, RE::MagicItem* a_spell);
     void DispelEffectsFrom(RE::Actor* a_actor, RE::MagicItem* a_spell);

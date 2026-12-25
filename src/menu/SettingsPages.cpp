@@ -198,8 +198,8 @@ namespace MenuDetail
                     "%.0f%% health",
                     "Health a Dunmer must drop to from hostile combat damage before Veloth's Pyre erupts once per fight.\n"
                     "Consumes 0 to 3 Cinder-Edge stacks to scale blast radius, shove, 3 to 6s Onryo Dread and terror,\n"
-                    "10 to 17.5 Fire/s over 5s, +40% Fire Resistance for 20s, and matching Ash-Brand on a right-hand blade\n"
-                    "(any weapon under Any Weapon or Any Source momentum).\n"
+                    "8 to 14 + 1.2% to 2.1% target max Health Fire/s over 5s (up to 35/s), +40% Fire Resistance for 20s,\n"
+                    "and matching Ash-Brand on a right-hand blade (any weapon under Any Weapon or Any Source momentum).\n"
                     "Re-arms after 10s continuously out of combat. Set to 0 to disable.");
 
                 FUCK::SeparatorText("Nord");

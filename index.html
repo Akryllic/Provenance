@@ -1719,7 +1719,7 @@
           <div class="sheet-card">
             <div class="sheet-heading">
               <h4>Starting Attributes</h4>
-              <span class="sheet-note" id="sheet-total-note">325 Total</span>
+              <span class="sheet-note" id="sheet-total-note">315 Base &middot; +30 / Level</span>
             </div>
             <div class="attr-grid" id="sheet-attrs"></div>
             <p class="sheet-footnote" id="sheet-vessel-note" hidden></p>
@@ -1867,7 +1867,7 @@
             '</g>',
           figure: null,
           innates: "While above <strong>70% Health</strong>, Swords, Greatswords, Spears, and Crossbows deal <strong>+15% damage</strong>. Blocking reflects <strong>10%</strong> of incoming melee damage back at the attacker.",
-          rhythm: "Every block, bash, or counter-strike builds <strong>Legion Discipline</strong> (up to <strong>5 stacks</strong>, granting <strong>+4% Block effectiveness</strong> and <strong>+4% weapon damage</strong> per stack). At 5 stacks, bashing or power attacking fires <strong>Commanding Riposte</strong>: restores <strong>50 Stamina</strong>, strips <strong>100 Armour Rating</strong> for 6 seconds, and rallies nearby allies for <strong>+15% attack damage</strong> and <strong>+50 Armour Rating</strong> for 10 seconds.",
+          rhythm: "Every block, bash, or counter-strike builds <strong>Legion Discipline</strong> (up to <strong>5 stacks</strong>, granting <strong>+4% Block effectiveness</strong> and <strong>+4% weapon damage</strong> per stack). At 5 stacks, bashing or power attacking fires <strong>Commanding Riposte</strong>: restores <strong>25% max Stamina (40 to 110)</strong>, strips <strong>35% Armour Rating (minimum 35, down to -60)</strong> for 6 seconds, and rallies nearby allies for <strong>+15% attack damage</strong> and <strong>+20% Armour Rating (45 to 150)</strong> for 10 seconds.",
           secondary: {
             label: "Tactical Edge · Wind-up Counter",
             sub: "Double Stack Gain",
@@ -1893,12 +1893,12 @@
             }
           ],
           tip: "Open difficult fights with a crossbow bolt or a timed bash against an enemy's wind-up to reach 5 Discipline stacks in two beats, then cash in Commanding Riposte to shatter heavy armour and refill your Stamina bar.",
-          base: { h: 110, m: 105, s: 110, total: 325 },
+          base: { h: 110, m: 100, s: 105, total: 315 },
           levelup: { h: 10, m: 10, s: 10 },
           carry: 170,
           vampCarry: 185,
-          regen: { h: "0.58", m: "1.50", s: "2.70" },
-          vampRegen: { h: "0.26", m: "1.87", s: "3.11" },
+          regen: { h: "0.65", m: "1.75", s: "3.00" },
+          vampRegen: { h: "0.30", m: "2.15", s: "3.45" },
           physical: { dmg: 6, reach: 96, height: "1.005 M / 0.985 F" },
           major: ["One-Handed", "Block", "Heavy Armour"],
           minor: ["Speech", "Restoration", "Archery"]
@@ -1927,7 +1927,7 @@
           secondary: {
             label: "Crisis Surge · Last Stand",
             sub: "Below 30% Health · Once Per Fight",
-            text: "Falling below <strong>30% Health</strong> triggers a surge that restores <strong>140 Stamina</strong> and increases Two-Handed power-attack damage by <strong>+50%</strong> for 15 seconds."
+            text: "Falling below <strong>30% Health</strong> triggers a surge that restores <strong>60% max Stamina (100 to 240)</strong> and increases Two-Handed power-attack damage by <strong>+50%</strong> for 15 seconds."
           },
           weaknessSummary: "Above <strong>85% Health</strong> you take <strong>+20% physical damage</strong>, natural Health regeneration pauses above <strong>70% Health</strong>, and Magic Resistance starts <strong>15% lower</strong>.",
           exits: [
@@ -1953,12 +1953,12 @@
             }
           ],
           tip: "Never enter a fight passively at full Health. Open with a Shout, a bash, and a power attack to reach 3 Mettle stacks immediately and strip away your opening vulnerability before the heavy hits arrive.",
-          base: { h: 120, m: 80, s: 120, total: 320 },
+          base: { h: 120, m: 75, s: 120, total: 315 },
           levelup: { h: 11, m: 8, s: 11 },
           carry: 185,
           vampCarry: 200,
-          regen: { h: "0.60", m: "0.90", s: "3.10" },
-          vampRegen: { h: "0.27", m: "1.12", s: "3.57" },
+          regen: { h: "0.65", m: "1.00", s: "3.00" },
+          vampRegen: { h: "0.30", m: "1.25", s: "3.45" },
           physical: { dmg: 7, reach: 99, height: "1.055 M / 1.04 F" },
           major: ["Heavy Armour", "Two-Handed", "Block"],
           minor: ["Smithing", "Lockpicking", "Archery"]
@@ -2004,12 +2004,12 @@
             }
           ],
           tip: "Carry a cheap Lesser Ward in your off-hand and a Bound Sword in your main hand early on. Catching a single mage's volley fills Direnni Riposte while keeping your weapon damage untouched even when your Magicka runs low.",
-          base: { h: 95, m: 120, s: 95, total: 310 },
+          base: { h: 95, m: 125, s: 95, total: 315 },
           levelup: { h: 9, m: 12, s: 9 },
           carry: 150,
           vampCarry: 165,
-          regen: { h: "0.40", m: "2.35", s: "2.00" },
-          vampRegen: { h: "0.18", m: "2.93", s: "2.30" },
+          regen: { h: "0.35", m: "2.50", s: "2.00" },
+          vampRegen: { h: "0.15", m: "3.10", s: "2.30" },
           physical: { dmg: 3, reach: 93, height: "0.985 M / 0.96 F" },
           major: ["Restoration", "One-Handed", "Conjuration"],
           minor: ["Speech", "Alchemy", "Destruction"]
@@ -2056,12 +2056,12 @@
             }
           ],
           tip: "Time a quick sword slash into an enemy's heavy wind-up to bank 2 Shehai steps at once, then follow with one strike or sidestep to ignite 35% armour penetration right before your power attack lands.",
-          base: { h: 110, m: 80, s: 120, total: 310 },
+          base: { h: 110, m: 80, s: 125, total: 315 },
           levelup: { h: 10, m: 8, s: 12 },
           carry: 170,
           vampCarry: 185,
-          regen: { h: "0.42", m: "1.15", s: "4.50" },
-          vampRegen: { h: "0.19", m: "1.43", s: "5.18" },
+          regen: { h: "0.50", m: "1.00", s: "4.50" },
+          vampRegen: { h: "0.25", m: "1.25", s: "5.15" },
           physical: { dmg: 6, reach: 96, height: "1.03 M / 1.015 F" },
           major: ["One-Handed", "Archery", "Light Armour"],
           minor: ["Smithing", "Block", "Speech"]
@@ -2085,8 +2085,8 @@
               '<circle cx="210" cy="110" r="7" fill="rgba(111,212,232,0.28)"/>' +
             '</g>',
           figure: null,
-          innates: "Your innate vessel adds <strong>+60 Magicka</strong> on top of your base pool (<strong>190 starting Magicka</strong>). Spell power scales dynamically with how full your vessel sits: <strong>+25%</strong> at 75% or more, <strong>+10%</strong> from 50% to 74%, normal from 25% to 49%, and <strong>-15%</strong> below 25%.",
-          rhythm: "Each spell, staff, or scroll cast weaves a stack of <strong>Aetherial Resonance</strong> (up to <strong>5 stacks</strong>). At 5 stacks, a dual-cast, staff cast, or bound-weapon power attack triggers <strong>Aetherial Convergence</strong>: boosts that cast by <strong>+25% magnitude and duration</strong> and refunds <strong>40 Magicka</strong> when your pool is above 25%.",
+          innates: "Your innate vessel adds <strong>+55 Magicka</strong> on top of your base pool (<strong>190 starting Magicka</strong>). Spell power scales dynamically with how full your vessel sits: <strong>+25%</strong> at 75% or more, <strong>+10%</strong> from 50% to 74%, normal from 25% to 49%, and <strong>-15%</strong> below 25%.",
+          rhythm: "Each spell, staff, or scroll cast weaves a stack of <strong>Aetherial Resonance</strong> (up to <strong>5 stacks</strong>). At 5 stacks, a dual-cast, staff cast, or bound-weapon power attack triggers <strong>Aetherial Convergence</strong>: boosts that cast by <strong>+25% magnitude and duration</strong> and refunds <strong>15% max Magicka (35 to 90)</strong> when your pool is above 25%.",
           secondary: null,
           weaknessSummary: "Magic Resistance starts <strong>25% lower</strong>, and falling below <strong>25% Magicka</strong> leaves you taking <strong>+20% physical damage</strong>.",
           exits: [
@@ -2098,14 +2098,14 @@
               simonrim: "Cleared permanently with Bastion (Alteration 40) or Spell Shield (Alteration 70)."
             }
           ],
-          tip: "Weave cheap utility or Flesh spells to climb to 5 Resonance stacks while keeping your Magicka above 75%, then fire a dual-cast finisher to combine the +25% fullness bonus, the +25% Convergence surge, and the 40-Magicka refund in a single cast.",
-          base: { h: 90, m: 130, s: 90, total: 310 },
-          vesselNote: "Base starting Magicka is 130; your innate Altmer Vessel adds +60 Magicka for 190 effective starting Magicka.",
+          tip: "Weave cheap utility or Flesh spells to climb to 5 Resonance stacks while keeping your Magicka above 75%, then fire a dual-cast finisher to combine the +25% fullness bonus, the +25% Convergence surge, and the 15% max-Magicka refund in a single cast.",
+          base: { h: 90, m: 135, s: 90, total: 315 },
+          vesselNote: "Base starting Magicka is 135; your innate Altmer Vessel adds +55 Magicka for 190 effective starting Magicka.",
           levelup: { h: 8, m: 12, s: 10 },
           carry: 150,
           vampCarry: 165,
-          regen: { h: "0.33", m: "2.80", s: "1.85" },
-          vampRegen: { h: "0.15", m: "3.50", s: "2.13" },
+          regen: { h: "0.35", m: "2.80", s: "2.00" },
+          vampRegen: { h: "0.15", m: "3.50", s: "2.30" },
           physical: { dmg: 3, reach: 101, height: "1.08 M / 1.065 F" },
           major: ["Destruction", "Enchanting", "Illusion"],
           minor: ["Conjuration", "Alteration", "Restoration"]
@@ -2128,11 +2128,11 @@
             '</g>',
           figure: null,
           innates: "You carry <strong>35% Fire Resistance</strong>. Holding a One-Handed Sword or Dagger in your right hand makes Fire and Illusion spells <strong>+25% stronger</strong> and <strong>15% cheaper</strong>.",
-          rhythm: "Right-hand blade strikes build <strong>Cinder-Edge</strong> (up to <strong>3 stacks</strong>, granting <strong>+5% Fire and Illusion power</strong> each). Casting a Fire or Illusion spell spends those stacks to light your blade with <strong>Ash-Brand</strong> for 5 seconds, searing foes for up to <strong>15 bonus Fire damage</strong> and lowering their Fire and Magic Resistance by <strong>15%</strong>.",
+          rhythm: "Right-hand blade strikes build <strong>Cinder-Edge</strong> (up to <strong>3 stacks</strong>, granting <strong>+5% Fire and Illusion power</strong> each). Casting a Fire or Illusion spell spends those stacks to light your blade with <strong>Ash-Brand</strong> for 5 seconds, searing foes for <strong>5 to 15 + 0.5% to 1.5% target max Health Fire damage (up to 10 / 20 / 30)</strong> and lowering their Fire and Magic Resistance by <strong>5% / 10% / 15%</strong>.",
           secondary: {
             label: "Crisis Surge · Veloth's Pyre",
             sub: "At 20% Health · Once Per Fight",
-            text: "When hostile combat damage drops you to <strong>20% Health</strong>, Veloth's Pyre fires once per fight, consuming <strong>0 to 3 Cinder-Edge stacks</strong> to drive a <strong>13 to 19 ft</strong> volcanic shockwave that shoves, terrifies for <strong>3 to 6 seconds</strong>, weakens nearby foes (<strong>-15% attack damage</strong>), and ignites them (<strong>10 to 17.5 Fire/s</strong> over 5 seconds) while lighting your blade with <strong>Ash-Brand</strong> and granting <strong>+40% Fire Resistance</strong> for <strong>20 seconds</strong>."
+            text: "When hostile combat damage drops you to <strong>20% Health</strong>, Veloth's Pyre fires once per fight, consuming <strong>0 to 3 Cinder-Edge stacks</strong> to drive a <strong>13 to 19 ft</strong> volcanic shockwave that shoves, terrifies for <strong>3 to 6 seconds</strong>, weakens nearby foes (<strong>-15% attack damage</strong>), and ignites them for <strong>8 + 1.2% to 14 + 2.1% target max Health Fire/s (up to 35/s)</strong> over 5 seconds while lighting your blade with <strong>Ash-Brand</strong> and granting <strong>+40% Fire Resistance</strong> for <strong>20 seconds</strong>."
           },
           weaknessSummary: "Frost and Shock spells lose <strong>30% potency</strong>, and your Frost Resistance begins <strong>15% lower</strong>.",
           exits: [
@@ -2148,8 +2148,8 @@
           levelup: { h: 10, m: 10, s: 10 },
           carry: 170,
           vampCarry: 185,
-          regen: { h: "0.45", m: "1.85", s: "2.65" },
-          vampRegen: { h: "0.20", m: "2.31", s: "3.05" },
+          regen: { h: "0.50", m: "1.75", s: "3.00" },
+          vampRegen: { h: "0.25", m: "2.15", s: "3.45" },
           physical: { dmg: 5, reach: 96, height: "1.02 M / 1.005 F" },
           major: ["Destruction", "Light Armour", "One-Handed"],
           minor: ["Sneak", "Illusion", "Alchemy"]
@@ -2192,12 +2192,12 @@
             }
           ],
           tip: "Tag dangerous enemies with a single arrow before drawing your melee weapon. Mark of the Horn erases your close-quarters penalty, slows their lunge, and strips 75 Armour Rating right before Hunter's Pounce lands.",
-          base: { h: 100, m: 100, s: 120, total: 320 },
+          base: { h: 100, m: 95, s: 120, total: 315 },
           levelup: { h: 10, m: 8, s: 12 },
           carry: 150,
           vampCarry: 165,
-          regen: { h: "0.35", m: "1.00", s: "4.20" },
-          vampRegen: { h: "0.16", m: "1.25", s: "4.83" },
+          regen: { h: "0.35", m: "1.00", s: "4.00" },
+          vampRegen: { h: "0.15", m: "1.25", s: "4.60" },
           physical: { dmg: 4, reach: 88, height: "0.95 M / 0.96 F" },
           major: ["Archery", "Sneak", "Alchemy"],
           minor: ["Light Armour", "Pickpocket", "Lockpicking"]
@@ -2237,12 +2237,12 @@
             }
           ],
           tip: "Save your Bloodthirst power-attack spend until you drop below 70% Health with 5 or 6 Oath-Forged stacks. Against bloodless Draugr or Dwemer machines, lean on potions and your +24% max-stack damage bonus.",
-          base: { h: 135, m: 60, s: 115, total: 310 },
+          base: { h: 135, m: 60, s: 120, total: 315 },
           levelup: { h: 12, m: 7, s: 11 },
           carry: 200,
           vampCarry: 215,
-          regen: { h: "0.50", m: "0.85", s: "3.80" },
-          vampRegen: { h: "0.23", m: "1.06", s: "4.37" },
+          regen: { h: "0.50", m: "1.00", s: "4.00" },
+          vampRegen: { h: "0.25", m: "1.25", s: "4.60" },
           physical: { dmg: 11, reach: 100, height: "1.065 M / 1.05 F" },
           major: ["Two-Handed", "Smithing", "Heavy Armour"],
           minor: ["One-Handed", "Block", "Enchanting"]
@@ -2289,12 +2289,12 @@
             }
           ],
           tip: "Open from stealth whenever possible: Jone's Pounce hands you 3 Lunar Rhythm stacks right away, so two quick dagger or claw swipes apply Bleed and let you fire Artery Rend while your Stamina bar is still near full.",
-          base: { h: 95, m: 90, s: 125, total: 310 },
+          base: { h: 95, m: 90, s: 130, total: 315 },
           levelup: { h: 10, m: 8, s: 12 },
           carry: 150,
           vampCarry: 165,
-          regen: { h: "0.35", m: "0.95", s: "4.00" },
-          vampRegen: { h: "0.16", m: "1.18", s: "4.60" },
+          regen: { h: "0.35", m: "1.00", s: "4.00" },
+          vampRegen: { h: "0.15", m: "1.25", s: "4.60" },
           physical: { dmg: 15, reach: 92, height: "0.975 M / 0.955 F" },
           major: ["One-Handed", "Lockpicking", "Sneak"],
           minor: ["Archery", "Light Armour", "Pickpocket"]
@@ -2316,8 +2316,8 @@
               '<ellipse cx="210" cy="192" rx="74" ry="12" stroke="rgba(255,255,255,0.28)"/>' +
             '</g>',
           figure: null,
-          innates: "You breathe underwater, carry <strong>75% Poison and Disease Resistance</strong>, restore <strong>+20 Health</strong> whenever you drink any beneficial potion, and gain <strong>+20% movement speed</strong> plus <strong>+25% Health and Stamina regeneration</strong> while swimming or fighting in the rain.",
-          rhythm: "Applying poison, casting Poison, Disease, or Restoration spells, or striking from a flank builds <strong>Hist-Sap Surge</strong> (up to <strong>4 stacks</strong>, granting <strong>+5% Poison, Disease, and Restoration potency</strong> and <strong>+2 Health and Stamina per second</strong> each). At 4 stacks, your next power attack, bash, or spell coats the target in <strong>Corrosive Venom</strong> for 6 seconds (<strong>-20% Poison Resistance</strong>, <strong>-167 Armour Rating</strong>, and <strong>5 Poison/s</strong>).",
+          innates: "You breathe underwater, carry <strong>75% Poison and Disease Resistance</strong>, restore <strong>10% max Health (15 to 45)</strong> whenever you drink any beneficial potion, and gain <strong>+20% movement speed</strong> plus <strong>+25% Health and Stamina regeneration</strong> while swimming or fighting in the rain.",
+          rhythm: "Applying poison, casting Poison, Disease, or Restoration spells, or striking from a flank builds <strong>Hist-Sap Surge</strong> (up to <strong>4 stacks</strong>, granting <strong>+5% Poison, Disease, and Restoration potency</strong> and <strong>+2 Health and Stamina per second</strong> each). At 4 stacks, your next power attack, bash, or spell coats the target in <strong>Corrosive Venom</strong> for 6 seconds (<strong>-20% Poison Resistance</strong>, <strong>-30% Armour Rating (minimum 30, down to -50)</strong>, and <strong>5 Poison/s</strong>).",
           secondary: {
             label: "Crisis Surge · Hist Purge",
             sub: "Below 30% Health",
@@ -2338,13 +2338,13 @@
               simonrim: "Cleared with Apothecary (Alchemy 40) or Alchemy Mastery rank 2 (Alchemy 50)."
             }
           ],
-          tip: "Rely on vegetable soup and cooked meats for Stamina early on while saving potions for cheap 20-Health top-ups. Circle behind enemies to reach 4 Hist-Sap stacks fast and strip 167 Armour Rating with Corrosive Venom.",
+          tip: "Rely on vegetable soup and cooked meats for Stamina early on while saving potions for reliable 10% max-Health top-ups. Circle behind enemies to reach 4 Hist-Sap stacks fast and dissolve 30% of their Armour Rating with Corrosive Venom.",
           base: { h: 105, m: 90, s: 120, total: 315 },
           levelup: { h: 10, m: 8, s: 12 },
           carry: 170,
           vampCarry: 185,
-          regen: { h: "0.62", m: "1.45", s: "2.40" },
-          vampRegen: { h: "0.28", m: "1.81", s: "2.76" },
+          regen: { h: "0.65", m: "1.75", s: "3.00" },
+          vampRegen: { h: "0.30", m: "2.15", s: "3.45" },
           physical: { dmg: 8, reach: 97, height: "1.04 M / 1.025 F" },
           major: ["Light Armour", "Alchemy", "Restoration"],
           minor: ["Lockpicking", "Sneak", "Alteration"]
@@ -2763,7 +2763,7 @@
               '<tr' + activeClass + '>' +
                 nameCell +
                 '<td class="num-cell" style="color:var(--stat-h);">' + r.base.h + '</td>' +
-                '<td class="num-cell" style="color:var(--stat-m);">' + r.base.m + (r.id === "altmer" ? " (+60)" : "") + '</td>' +
+                '<td class="num-cell" style="color:var(--stat-m);">' + r.base.m + (r.id === "altmer" ? " (+55)" : "") + '</td>' +
                 '<td class="num-cell" style="color:var(--stat-s);">' + r.base.s + '</td>' +
                 '<td class="num-cell">+' + r.levelup.h + ' / +' + r.levelup.m + ' / +' + r.levelup.s + '</td>' +
                 '<td class="num-cell">' + r.carry + '</td>' +

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,7 @@ namespace
     // Latched false once all eight house-decay counters hit zero so idle frames skip eight actor value reads
     bool g_hasDecayingStacks{ false };
     bool g_postLoadStackSync{ false };
+    bool g_pendingBaseAbilityRefresh{ false };
     bool g_decayCheckNeeded{ false };
     bool g_wasInCombat{ false };
     std::atomic<bool> g_inMainMenu{ false };
@@ -106,6 +108,20 @@ namespace
     {
         Racials::Sinks::TryAttachDodgeSink();
         Racials::Redguard::TryInitialLoadSync(a_player);
+
+        // Wait until MagicTarget::Update unlinks dispelled nodes before re-casting base abilities (powerof3/Spell-Perk-Item-Distributor/SPID/src/Distribute.cpp:44)
+        if (g_pendingBaseAbilityRefresh) {
+            if (!g_sharedForms.playerStatsAb) {
+                g_pendingBaseAbilityRefresh = false;
+            } else if (!Hub::HasAnyEffectNodeFrom(a_player, g_sharedForms.playerStatsAb)) {
+                g_pendingBaseAbilityRefresh = false;
+                a_player->CastPermanentMagic(false, true, false, false);
+                if (!Hub::HasAnyEffectNodeFrom(a_player, g_sharedForms.playerStatsAb)) {
+                    a_player->AddSpell(g_sharedForms.playerStatsAb);
+                }
+                logger::info("Racials: re-applied Apo_Prov_Core_PlayerStatsAb permanent ability.");
+            }
+        }
 
         // One-shot re-check once 3D settles so saved AVG stacks loaded after kPostLoadGame still decay
         if (g_postLoadStackSync && a_player->Is3DLoaded()) {
@@ -517,6 +533,7 @@ namespace Racials
     void OnPreLoadGame()
     {
         g_loading = true;
+        g_pendingBaseAbilityRefresh = false;
         g_hudActive = false;
         g_hasNoRacialKit = false;
         g_lastPlayerRace = nullptr;
@@ -539,6 +556,7 @@ namespace Racials
         g_peaceSettled = true;
         g_hasDecayingStacks = true;
         g_postLoadStackSync = true;
+        g_pendingBaseAbilityRefresh = false;
         g_decayCheckNeeded = true;
         g_wasInCombat = false;
         g_hudAccum = 0.0f;
@@ -561,10 +579,19 @@ namespace Racials
             if (a_newGame) {
                 Hub::SyncNewGamePlayerBasePools(player);
             }
-            // Upgraded saves and load orders where a late plugin replaced NPC_ Player receive the racial offset ability here
+            // Upgraded saves and load orders where a late plugin replaced NPC_ Player receive or refresh the racial offset ability here
             if (!player->HasSpell(g_sharedForms.playerStatsAb)) {
                 player->AddSpell(g_sharedForms.playerStatsAb);
                 logger::info("Racials: granted Apo_Prov_Core_PlayerStatsAb to player.");
+            } else if (!a_newGame && Hub::HasStalePermanentAbilityMagnitude(player, g_sharedForms.playerStatsAb)) {
+                if (player->RemoveSpell(g_sharedForms.playerStatsAb)) {
+                    player->AddSpell(g_sharedForms.playerStatsAb);
+                    logger::info("Racials: refreshed added Apo_Prov_Core_PlayerStatsAb on loaded save.");
+                } else {
+                    Hub::DispelEffectsFrom(player, g_sharedForms.playerStatsAb);
+                    g_pendingBaseAbilityRefresh = true;
+                    logger::info("Racials: dispelled stale Apo_Prov_Core_PlayerStatsAb, queued permanent ability refresh.");
+                }
             }
         }
 

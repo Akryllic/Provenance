@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -229,6 +230,54 @@ namespace Racials::Internal
             return found;
         });
         return found;
+    }
+
+    // Includes dispelled or inactive nodes still waiting for MagicTarget::Update to unlink them
+    bool HasAnyEffectNodeFrom(RE::Actor* a_actor, const RE::MagicItem* a_spell)
+    {
+        if (!a_actor || !a_spell) return false;
+        auto* magicTarget = a_actor->AsMagicTarget();
+        auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+        if (!effects) return false;
+        for (const auto* effect : *effects) {
+            if (effect && effect->spell == a_spell) return true;
+        }
+        return false;
+    }
+
+    // Compares serialized ability magnitudes against both raw EFIT values and perk-adjusted values so perks like Necromage do not re-trigger on every load
+    bool HasStalePermanentAbilityMagnitude(RE::Actor* a_player, RE::SpellItem* a_ability)
+    {
+        if (!a_player || !a_ability) return false;
+        auto* magicTarget = a_player->AsMagicTarget();
+        auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+        if (!effects) return false;
+
+        constexpr float TOLERANCE = 0.05f;
+        for (const auto* eff : *effects) {
+            if (!eff || eff->spell != a_ability || !eff->effect) continue;
+            if (eff->flags.any(RE::ActiveEffect::Flag::kDispelled)) continue;
+
+            const auto* base = eff->GetBaseObject();
+            if (!base || base->data.flags.any(RE::EffectSetting::EffectSettingData::Flag::kNoMagnitude)) continue;
+            if (!std::isfinite(eff->magnitude)) continue;
+
+            const float actual = std::abs(eff->magnitude);
+            const float rawExpected = std::abs(eff->effect->effectItem.magnitude);
+            if (std::abs(actual - rawExpected) <= TOLERANCE) continue;
+
+            float perkExpected = eff->effect->effectItem.magnitude;
+            auto casterPtr = eff->GetCasterActor();
+            RE::Actor* caster = casterPtr ? casterPtr.get() : a_player;
+            RE::BGSEntryPoint::HandleEntryPoint(RE::BGSEntryPoint::ENTRY_POINT::kModSpellMagnitude, caster,
+                                                a_ability, a_player, std::addressof(perkExpected));
+            RE::BGSEntryPoint::HandleEntryPoint(RE::BGSEntryPoint::ENTRY_POINT::kModIncomingSpellMagnitude, a_player,
+                                                a_ability, std::addressof(perkExpected));
+            if (std::isfinite(perkExpected) && std::abs(actual - std::abs(perkExpected)) <= TOLERANCE) continue;
+
+            return true;
+        }
+        return false;
     }
 
     EffectTiming ActiveEffectTiming(RE::Actor* a_actor, RE::MagicItem* a_spell)

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 
 #include "Notify.h"
 #include "TargetOverlay.h"
@@ -16,39 +17,33 @@ namespace
     using OwnCastGuard = Racials::Dunmer::Detail::ScopedOwnCast;
 
     constexpr std::int32_t DUNMER_MAX_STACKS = 3;
-
-    // A wide swing hitting two enemies is still one swing
     constexpr float CINDER_DEDUP_GAP = 0.25f;
-
-    // Leave the carry marker up for a moment after the first hit so AoE fire spells boost every target they catch
     constexpr float CARRY_HIT_LINGER = 0.15f;
     constexpr float CARRY_PROJECTILE_TIMEOUT = 3.0f;
-
+    constexpr float ASH_BRAND_FIRE_BASE = 5.0f;
+    constexpr float ASH_BRAND_FIRE_HP_PCT = 0.005f;
+    constexpr float ASH_BRAND_FIRE_CAP = 10.0f;
     constexpr const char* ASH_BRAND_MESSAGE = "Ash-Brand ignited.";
 
     struct Forms
     {
         RE::BGSPerk* perk{ nullptr };
         RE::BGSKeyword* magicDamageFire{ nullptr };
-
         RE::SpellItem* ashBrandBuffSpell{ nullptr };
+        RE::SpellItem* ashBrandFireSpell{ nullptr };
         std::array<RE::SpellItem*, DUNMER_MAX_STACKS> ashBrandHitSpells{};
         std::array<RE::SpellItem*, DUNMER_MAX_STACKS> carrySpells{};
     };
 
     Forms g_forms;
-
     RE::ActorValue g_cinderEdgeAV{ RE::ActorValue::kNone };
-
     bool g_castingOwnSpell{ false };
     bool g_checkOrphanedBuffs{ false };
     std::chrono::steady_clock::time_point g_lastGain{};
     std::chrono::steady_clock::time_point g_reachedMaxFromCastAt{};
     std::chrono::steady_clock::time_point g_lastMagicSearAt{};
     std::chrono::steady_clock::time_point g_ashBrandIgnitedAt{};
-
     std::int32_t g_ashBrandTier{ 0 };
-
     RE::MagicItem* g_carryMagic{ nullptr };
     float g_carryElapsed{ 0.0f };
     bool g_carryHitReceived{ false };
@@ -57,7 +52,9 @@ namespace
     [[nodiscard]] bool IsOwnMagic(const RE::MagicItem* a_magic)
     {
         if (!a_magic) return false;
-        if (a_magic == g_forms.ashBrandBuffSpell || Pyre::IsOwnMagic(a_magic)) return true;
+        if (a_magic == g_forms.ashBrandBuffSpell || a_magic == g_forms.ashBrandFireSpell || Pyre::IsOwnMagic(a_magic)) {
+            return true;
+        }
         for (const auto* s : g_forms.ashBrandHitSpells) {
             if (a_magic == s) return true;
         }
@@ -255,8 +252,8 @@ namespace
             return;
         }
 
-        const std::size_t idx =
-            static_cast<std::size_t>(std::clamp(g_ashBrandTier, 1, DUNMER_MAX_STACKS) - 1);
+        const auto tier = std::clamp(g_ashBrandTier, 1, DUNMER_MAX_STACKS);
+        const std::size_t idx = static_cast<std::size_t>(tier - 1);
         auto* hitSpell = g_forms.ashBrandHitSpells[idx];
         if (!hitSpell) return;
 
@@ -268,14 +265,25 @@ namespace
             }
         }
 
+        const float tierF = static_cast<float>(tier);
+        const float rawMaxHP = a_victim->GetActorValueMax(RE::ActorValue::kHealth);
+        const float maxHP = std::isfinite(rawMaxHP) ? std::max(0.0f, rawMaxHP) : 0.0f;
+        const float fireDmg =
+            std::min(ASH_BRAND_FIRE_CAP * tierF, (ASH_BRAND_FIRE_BASE + ASH_BRAND_FIRE_HP_PCT * maxHP) * tierF);
+
         // Stamp the magic-sear gap so a trailing enchantment or poison task from this same weapon swing cannot sear a second time
         g_lastMagicSearAt = std::chrono::steady_clock::now();
-        OwnCastGuard guard;
-        Hub::CastOn(hitSpell, a_dunmer, a_victim);
+        {
+            OwnCastGuard guard;
+            Hub::CastOn(hitSpell, a_dunmer, a_victim);
+            if (g_forms.ashBrandFireSpell) {
+                Hub::CastOnWithMagnitude(g_forms.ashBrandFireSpell, a_dunmer, a_victim, fireDmg);
+            }
+        }
         TargetOverlay::Track(a_victim, TargetOverlay::Kind::kDunmerAshBrand, hitSpell, 5.0f,
-                             static_cast<std::uint8_t>(std::clamp(g_ashBrandTier, 1, DUNMER_MAX_STACKS)));
+                             static_cast<std::uint8_t>(tier));
         Vfx::PlayAshBrandSear(a_victim);
-        logger::debug("power: Ash-Brand tier {} seared {}", g_ashBrandTier, Hub::Who(a_victim));
+        logger::debug("power: Ash-Brand tier {} seared {} ({:.1f} Fire)", tier, Hub::Who(a_victim), fireDmg);
     }
 }
 
@@ -285,27 +293,21 @@ namespace Racials::Dunmer::Detail
     {
         return g_castingOwnSpell;
     }
-
     void SetCastingOwnSpell(bool a_casting)
     {
         g_castingOwnSpell = a_casting;
     }
-
     bool HasDunmerPerk(RE::Actor* a_actor)
     {
         return Hub::HasPerk(a_actor, g_forms.perk);
     }
-
     std::int32_t ConsumeCinderEdge(RE::Actor* a_dunmer, const char* a_why)
     {
         if (!a_dunmer || g_cinderEdgeAV == RE::ActorValue::kNone) return 0;
         const auto stacks = std::clamp(Hub::GetStacks(a_dunmer, g_cinderEdgeAV), 0, DUNMER_MAX_STACKS);
-        if (stacks > 0) {
-            Hub::SetStacks(a_dunmer, g_cinderEdgeAV, 0, DUNMER_MAX_STACKS, "Cinder-Edge", a_why);
-        }
+        if (stacks > 0) Hub::SetStacks(a_dunmer, g_cinderEdgeAV, 0, DUNMER_MAX_STACKS, "Cinder-Edge", a_why);
         return stacks;
     }
-
     bool HasRightHandBladeEquipped(RE::Actor* a_actor)
     {
         if (!a_actor) return false;
@@ -344,6 +346,7 @@ namespace Racials::Dunmer
         g_forms.perk = Hub::Resolve<RE::BGSPerk>("Apo_Prov_Dunmer_FlamePerk", 0xA02, Hub::AB_PLUGIN);
         g_forms.magicDamageFire = Hub::Resolve<RE::BGSKeyword>("MagicDamageFire", 0x1CEAD, Hub::SKYRIM_ESM);
         g_forms.ashBrandBuffSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandBuffSpell", 0xA04, Hub::AB_PLUGIN);
+        g_forms.ashBrandFireSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandFireSpell", 0xA1F, Hub::AB_PLUGIN);
         g_forms.ashBrandHitSpells[0] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandHitSpell1", 0xA06, Hub::AB_PLUGIN);
         g_forms.ashBrandHitSpells[1] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandHitSpell2", 0xA07, Hub::AB_PLUGIN);
         g_forms.ashBrandHitSpells[2] = Hub::Resolve<RE::SpellItem>("Apo_Prov_Dunmer_AshBrandHitSpell3", 0xA08, Hub::AB_PLUGIN);
@@ -370,7 +373,6 @@ namespace Racials::Dunmer
     {
         Pyre::OnPreLoadGame();
     }
-
     void OnGameLoaded()
     {
         g_castingOwnSpell = false;
@@ -378,16 +380,14 @@ namespace Racials::Dunmer
         g_lastGain = g_reachedMaxFromCastAt = g_lastMagicSearAt = g_ashBrandIgnitedAt = {};
         g_ashBrandTier = 0;
         g_carryMagic = nullptr;
-        g_carryElapsed = 0.0f;
+        g_carryElapsed = g_carryHitElapsed = 0.0f;
         g_carryHitReceived = false;
-        g_carryHitElapsed = 0.0f;
         if (auto* player = Hub::Player()) {
             ClearAshBrand(player, "loaded game");
             ClearCarry(player, "loaded game");
         }
         Pyre::OnGameLoaded();
     }
-
     bool HasRacialPerk(RE::Actor* a_actor)
     {
         return Hub::HasPerk(a_actor, g_forms.perk);
@@ -429,22 +429,18 @@ namespace Racials::Dunmer
     {
         Pyre::OnCombatTick(a_player, a_delta);
     }
-
     void OnOutOfCombatTick(RE::Actor* a_player, float a_delta)
     {
         Pyre::OnOutOfCombatTick(a_player, a_delta);
     }
-
     bool NeedsOutOfCombatTick()
     {
         return Pyre::NeedsOutOfCombatTick();
     }
-
     bool HasDecayingStacks(RE::Actor* a_player)
     {
         return Hub::GetStacks(a_player, g_cinderEdgeAV) > 0;
     }
-
     void DecayStep(RE::Actor* a_player)
     {
         const auto stacks = Hub::GetStacks(a_player, g_cinderEdgeAV);
@@ -453,7 +449,6 @@ namespace Racials::Dunmer
                            "cooling out of combat", false);
         }
     }
-
     void OnLeaveCombat(RE::Actor* a_actor)
     {
         Hub::SetStacks(a_actor, g_cinderEdgeAV, 0, DUNMER_MAX_STACKS, "Cinder-Edge", "left combat", false);
@@ -478,7 +473,6 @@ namespace Racials::Dunmer
     {
         Pyre::OnHitTaken(a_hit);
     }
-
     void OnSpellCast(const Internal::SpellCastContext& a_cast)
     {
         if (g_castingOwnSpell || !a_cast.isPlayer || !a_cast.magic) return;
@@ -587,7 +581,6 @@ namespace Racials::Dunmer
                            "set from the Debug page");
         }
     }
-
     bool AddMomentum(RE::Actor* a_player, std::int32_t a_stacks)
     {
         if (g_cinderEdgeAV == RE::ActorValue::kNone || !Hub::HasPerk(a_player, g_forms.perk)) return false;

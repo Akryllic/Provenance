@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <vector>
 
 #include "Notify.h"
@@ -22,6 +23,13 @@ namespace
     // One hit or multi-effect poison shouldn't give two stacks or spend itself the instant it hits four
     constexpr float SURGE_DEDUP_GAP = 0.25f;
 
+    constexpr float POTION_HEAL_PCT = 0.10f;
+    constexpr float POTION_HEAL_MIN = 15.0f;
+    constexpr float POTION_HEAL_MAX = 45.0f;
+    constexpr float VENOM_SHRED_PCT = 0.30f;
+    constexpr float VENOM_SHRED_FLOOR = 30.0f;
+    constexpr float VENOM_SHRED_MIN_POST_AR = -50.0f;
+
     constexpr const char* CRISIS_MESSAGE = "The Hist purges your blood!";
     constexpr const char* CORROSIVE_MESSAGE = "Corrosive Venom coats your foe!";
 
@@ -30,6 +38,7 @@ namespace
         RE::BGSPerk* perk{ nullptr };
         RE::SpellItem* potionHeal{ nullptr };
         RE::SpellItem* corrosiveVenom{ nullptr };
+        RE::SpellItem* corrosiveVenomArmor{ nullptr };
         RE::SpellItem* crisisPurge{ nullptr };
         RE::BGSKeyword* vendorItemPotion{ nullptr };
         RE::BGSKeyword* magicAlchHarmful{ nullptr };
@@ -54,7 +63,30 @@ namespace
     [[nodiscard]] bool IsOwnSpell(const RE::SpellItem* a_spell)
     {
         return a_spell && (a_spell == g_forms.potionHeal || a_spell == g_forms.corrosiveVenom ||
-                           a_spell == g_forms.crisisPurge);
+                           a_spell == g_forms.corrosiveVenomArmor || a_spell == g_forms.crisisPurge);
+    }
+
+    [[nodiscard]] float SafeMaxPool(RE::Actor* a_actor, RE::ActorValue a_av)
+    {
+        const float raw = a_actor ? a_actor->GetActorValueMax(a_av) : 0.0f;
+        return std::isfinite(raw) ? std::max(0.0f, raw) : 0.0f;
+    }
+
+    // Reads the live peak magnitude of our own timed shred before dispelling it so refreshes do not compound
+    [[nodiscard]] float ActiveOwnPeakMagnitude(RE::Actor* a_actor, RE::SpellItem* a_spell)
+    {
+        if (!a_actor || !a_spell) return 0.0f;
+        auto* magicTarget = a_actor->AsMagicTarget();
+        auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+        if (!effects) return 0.0f;
+        float peak = 0.0f;
+        for (const auto* effect : *effects) {
+            if (!effect || effect->spell != a_spell) continue;
+            if (effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled)) continue;
+            if (effect->elapsedSeconds <= 0.0f || !std::isfinite(effect->magnitude)) continue;
+            peak = std::max(peak, std::abs(effect->magnitude));
+        }
+        return peak;
     }
 
     [[nodiscard]] bool SpellHasEffect(const RE::SpellItem* a_spell, const RE::EffectSetting* a_effect)
@@ -127,14 +159,28 @@ namespace
         // Reset the gain timer here, or the poison effect from this same swing bounces stacks straight back to 1
         g_lastSurgeGain = std::chrono::steady_clock::now();
         Hub::SetStacks(a_argonian, g_histSapAV, 0, ARGONIAN_MAX_STACKS, "Hist-Sap Surge", a_why);
+        float shred = 0.0f;
         {
             OwnCastGuard guard;
+            auto* victimOwner = a_victim->AsActorValueOwner();
+            const float rawAR = victimOwner ? victimOwner->GetActorValue(RE::ActorValue::kDamageResist) : 0.0f;
+            const float curAR = std::isfinite(rawAR) ? rawAR : 0.0f;
+            const float targetAR = curAR + ActiveOwnPeakMagnitude(a_victim, g_forms.corrosiveVenomArmor);
+            Hub::DispelEffectsFrom(a_victim, g_forms.corrosiveVenom);
+            Hub::DispelEffectsFrom(a_victim, g_forms.corrosiveVenomArmor);
             Hub::CastOn(g_forms.corrosiveVenom, a_argonian, a_victim);
+            if (targetAR > 0.0f && g_forms.corrosiveVenomArmor) {
+                const float rawShred = std::max(VENOM_SHRED_FLOOR, targetAR * VENOM_SHRED_PCT);
+                shred = std::min(rawShred, std::max(0.0f, targetAR - VENOM_SHRED_MIN_POST_AR));
+                if (shred > 0.0f) {
+                    Hub::CastOnWithMagnitude(g_forms.corrosiveVenomArmor, a_argonian, a_victim, shred);
+                }
+            }
         }
         TargetOverlay::Track(a_victim, TargetOverlay::Kind::kArgonianVenom, g_forms.corrosiveVenom, 6.0f);
         Vfx::PlayCorrosiveVenom(a_victim);
         Notify::Show(CORROSIVE_MESSAGE);
-        logger::debug("power: Corrosive Venom applied to \"{}\" via {}", Hub::Who(a_victim), a_why);
+        logger::debug("power: Corrosive Venom (-{:.1f} AR) applied to \"{}\" via {}", shred, Hub::Who(a_victim), a_why);
     }
 
     // Dispel active poisons and diseases, and strip any contracted disease spells so they don't come back on reload
@@ -219,6 +265,8 @@ namespace Racials::Argonian
         g_forms.potionHeal = Hub::Resolve<RE::SpellItem>("Apo_Prov_Argonian_PotionHealSpell", 0x90A, Hub::AB_PLUGIN);
         g_forms.corrosiveVenom =
             Hub::Resolve<RE::SpellItem>("Apo_Prov_Argonian_CorrosiveVenomSpell", 0x90C, Hub::AB_PLUGIN);
+        g_forms.corrosiveVenomArmor =
+            Hub::Resolve<RE::SpellItem>("Apo_Prov_Argonian_CorrosiveVenomArmorSpell", 0x914, Hub::AB_PLUGIN);
         g_forms.crisisPurge = Hub::Resolve<RE::SpellItem>("Apo_Prov_Argonian_CrisisPurgeSpell", 0x910, Hub::AB_PLUGIN);
         g_forms.vendorItemPotion = Hub::Resolve<RE::BGSKeyword>("VendorItemPotion", 0x8CDEC, Hub::SKYRIM_ESM);
         g_forms.magicAlchHarmful = Hub::Resolve<RE::BGSKeyword>("MagicAlchHarmful", 0x42509, Hub::SKYRIM_ESM);
@@ -347,11 +395,14 @@ namespace Racials::Argonian
         if (!g_forms.vendorItemPotion || !potion->HasKeyword(g_forms.vendorItemPotion)) return;
         if (!g_forms.potionHeal || !Hub::HasPerk(a_equip.actor, g_forms.perk)) return;
 
+        const float heal =
+            std::clamp(SafeMaxPool(a_equip.actor, RE::ActorValue::kHealth) * POTION_HEAL_PCT, POTION_HEAL_MIN,
+                       POTION_HEAL_MAX);
         {
             OwnCastGuard guard;
-            Hub::CastOn(g_forms.potionHeal, a_equip.actor, a_equip.actor);
+            Hub::CastOnWithMagnitude(g_forms.potionHeal, a_equip.actor, a_equip.actor, heal);
         }
-        logger::debug("power: Hist potion heal (+30 Health) on \"{}\"", potion->GetName());
+        logger::debug("power: Hist potion heal (+{:.1f} Health) on \"{}\"", heal, potion->GetName());
     }
 
     void OnSpellCast(const Internal::SpellCastContext& a_cast)

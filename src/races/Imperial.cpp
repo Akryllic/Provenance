@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <vector>
 
 #include "Notify.h"
@@ -26,6 +27,16 @@ namespace
     constexpr float RALLY_RADIUS = 640.0f;
     constexpr float RALLY_DURATION = 10.0f;
 
+    constexpr float RIPOSTE_STAMINA_PCT = 0.25f;
+    constexpr float RIPOSTE_STAMINA_MIN = 40.0f;
+    constexpr float RIPOSTE_STAMINA_MAX = 110.0f;
+    constexpr float RIPOSTE_SHATTER_PCT = 0.35f;
+    constexpr float RIPOSTE_SHATTER_FLOOR = 35.0f;
+    constexpr float RIPOSTE_SHATTER_MIN_POST_AR = -60.0f;
+    constexpr float RIPOSTE_RALLY_AR_PCT = 0.20f;
+    constexpr float RIPOSTE_RALLY_AR_MIN = 45.0f;
+    constexpr float RIPOSTE_RALLY_AR_MAX = 150.0f;
+
     constexpr const char* RIPOSTE_MESSAGE = "Commanding Riposte!";
 
     struct Forms
@@ -34,6 +45,7 @@ namespace
         RE::SpellItem* riposteSelfSpell{ nullptr };
         RE::SpellItem* riposteShatterSpell{ nullptr };
         RE::SpellItem* riposteRallySpell{ nullptr };
+        RE::SpellItem* riposteRallyArmorSpell{ nullptr };
     };
 
     Forms g_forms;
@@ -110,6 +122,29 @@ namespace
         Hub::SetStacks(a_imperial, g_legionAV, current + a_delta, IMPERIAL_MAX_STACKS, "Legion Discipline", a_why);
     }
 
+    [[nodiscard]] float SafeMaxPool(RE::Actor* a_actor, RE::ActorValue a_av)
+    {
+        const float raw = a_actor ? a_actor->GetActorValueMax(a_av) : 0.0f;
+        return std::isfinite(raw) ? std::max(0.0f, raw) : 0.0f;
+    }
+
+    // Reads the live peak magnitude of our own timed effect before dispelling it so refreshes do not compound
+    [[nodiscard]] float ActiveOwnPeakMagnitude(RE::Actor* a_actor, RE::SpellItem* a_spell)
+    {
+        if (!a_actor || !a_spell) return 0.0f;
+        auto* magicTarget = a_actor->AsMagicTarget();
+        auto* effects = magicTarget ? magicTarget->GetActiveEffectList() : nullptr;
+        if (!effects) return 0.0f;
+        float peak = 0.0f;
+        for (const auto* effect : *effects) {
+            if (!effect || effect->spell != a_spell) continue;
+            if (effect->flags.any(RE::ActiveEffect::Flag::kInactive, RE::ActiveEffect::Flag::kDispelled)) continue;
+            if (effect->elapsedSeconds <= 0.0f || !std::isfinite(effect->magnitude)) continue;
+            peak = std::max(peak, std::abs(effect->magnitude));
+        }
+        return peak;
+    }
+
     void UnleashRiposte(RE::Actor* a_imperial, RE::Actor* a_victim)
     {
         const auto now = std::chrono::steady_clock::now();
@@ -121,7 +156,7 @@ namespace
         g_lastRiposteAt = now;
 
         std::vector<RE::NiPointer<RE::Actor>> allies;
-        if (g_forms.riposteRallySpell) {
+        if (g_forms.riposteRallySpell || g_forms.riposteRallyArmorSpell) {
             if (auto* lists = RE::ProcessLists::GetSingleton()) {
                 const auto origin = a_imperial->GetPosition();
                 // Collect targets first so no cast runs while walking the process list (ItzIvy05/IvysAltDeathMod/src/CalmSystem.cpp:54-61)
@@ -134,27 +169,55 @@ namespace
             }
         }
 
+        const float stamRestore = std::clamp(SafeMaxPool(a_imperial, RE::ActorValue::kStamina) * RIPOSTE_STAMINA_PCT,
+                                             RIPOSTE_STAMINA_MIN, RIPOSTE_STAMINA_MAX);
+        float shred = 0.0f;
         {
             OwnCastGuard guard;
             if (g_forms.riposteSelfSpell) {
-                Hub::CastOn(g_forms.riposteSelfSpell, a_imperial, a_imperial);
+                Hub::CastOnWithMagnitude(g_forms.riposteSelfSpell, a_imperial, a_imperial, stamRestore);
             }
-            if (a_victim && g_forms.riposteShatterSpell) {
-                Hub::CastOn(g_forms.riposteShatterSpell, a_imperial, a_victim);
-                TargetOverlay::Track(a_victim, TargetOverlay::Kind::kImperialShatter, g_forms.riposteShatterSpell, 6.0f);
+            if (a_victim && g_forms.riposteShatterSpell && !Hub::IsBrawlActive(a_imperial, a_victim)) {
+                auto* victimOwner = a_victim->AsActorValueOwner();
+                const float rawAR = victimOwner ? victimOwner->GetActorValue(RE::ActorValue::kDamageResist) : 0.0f;
+                const float curAR = std::isfinite(rawAR) ? rawAR : 0.0f;
+                const float targetAR = curAR + ActiveOwnPeakMagnitude(a_victim, g_forms.riposteShatterSpell);
+                Hub::DispelEffectsFrom(a_victim, g_forms.riposteShatterSpell);
+                if (targetAR > 0.0f) {
+                    const float rawShred = std::max(RIPOSTE_SHATTER_FLOOR, targetAR * RIPOSTE_SHATTER_PCT);
+                    shred = std::min(rawShred, std::max(0.0f, targetAR - RIPOSTE_SHATTER_MIN_POST_AR));
+                }
+                if (shred > 0.0f) {
+                    Hub::CastOnWithMagnitude(g_forms.riposteShatterSpell, a_imperial, a_victim, shred);
+                    TargetOverlay::Track(a_victim, TargetOverlay::Kind::kImperialShatter, g_forms.riposteShatterSpell,
+                                         6.0f);
+                }
                 Vfx::PlayImperialShatter(a_victim);
             }
             Vfx::PlayImperialRallyWave(a_imperial);
             for (const auto& ally : allies) {
-                Hub::CastOn(g_forms.riposteRallySpell, a_imperial, ally.get());
+                auto* allyOwner = ally->AsActorValueOwner();
+                const float rawAllyAR = allyOwner ? allyOwner->GetActorValue(RE::ActorValue::kDamageResist) : 0.0f;
+                const float curAllyAR = std::isfinite(rawAllyAR) ? rawAllyAR : 0.0f;
+                const float allyAR = curAllyAR - ActiveOwnPeakMagnitude(ally.get(), g_forms.riposteRallyArmorSpell);
+                Hub::DispelEffectsFrom(ally.get(), g_forms.riposteRallySpell);
+                Hub::DispelEffectsFrom(ally.get(), g_forms.riposteRallyArmorSpell);
+                if (g_forms.riposteRallySpell) {
+                    Hub::CastOn(g_forms.riposteRallySpell, a_imperial, ally.get());
+                }
+                if (g_forms.riposteRallyArmorSpell) {
+                    const float bonusAR = std::clamp(std::max(0.0f, allyAR) * RIPOSTE_RALLY_AR_PCT,
+                                                     RIPOSTE_RALLY_AR_MIN, RIPOSTE_RALLY_AR_MAX);
+                    Hub::CastOnWithMagnitude(g_forms.riposteRallyArmorSpell, a_imperial, ally.get(), bonusAR);
+                }
                 Vfx::PlayImperialRallyAlly(ally.get());
             }
         }
 
         g_lastRalliedCount = static_cast<std::int32_t>(allies.size());
         Notify::Show(RIPOSTE_MESSAGE);
-        logger::debug("power: Commanding Riposte, shattered {}, rallied {} allies within 30 ft",
-                      Hub::Who(a_victim), allies.size());
+        logger::debug("power: Commanding Riposte (+{:.1f} SP, -{:.1f} AR on {}), rallied {} allies within 30 ft",
+                      stamRestore, shred, Hub::Who(a_victim), allies.size());
     }
 }
 
@@ -170,6 +233,8 @@ namespace Racials::Imperial
             Hub::Resolve<RE::SpellItem>("Apo_Prov_Imperial_RiposteShatterSpell", 0xA87, Hub::AB_PLUGIN);
         g_forms.riposteRallySpell =
             Hub::Resolve<RE::SpellItem>("Apo_Prov_Imperial_RiposteRallySpell", 0xA89, Hub::AB_PLUGIN);
+        g_forms.riposteRallyArmorSpell =
+            Hub::Resolve<RE::SpellItem>("Apo_Prov_Imperial_RiposteRallyArmorSpell", 0xA8C, Hub::AB_PLUGIN);
     }
 
     bool ResolveExtraValues(bool a_avgPresent)

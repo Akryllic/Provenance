@@ -1,7 +1,9 @@
 #include "PCH.h"
 #include "RacialsInternal.h"
 
+#include <algorithm>
 #include <chrono>
+#include <cmath>
 
 #include "Notify.h"
 #include "Vfx.h"
@@ -12,6 +14,9 @@ namespace
 
     constexpr std::int32_t ALTMER_MAX_STACKS = 5;
     constexpr float RESONANCE_REFUND_MIN_MAGICKA = 0.25f;
+    constexpr float REFUND_MAGICKA_PCT = 0.15f;
+    constexpr float REFUND_MAGICKA_MIN = 35.0f;
+    constexpr float REFUND_MAGICKA_MAX = 90.0f;
 
     // Dual casting can fire both hands at once, and the fifth cast shouldn't spend itself
     constexpr float RESONANCE_DEDUP_GAP = 0.25f;
@@ -29,6 +34,7 @@ namespace
     struct Forms
     {
         RE::BGSPerk* perk{ nullptr };
+        RE::SpellItem* altmerAb{ nullptr };
         RE::SpellItem* convergenceSpell{ nullptr };
         RE::SpellItem* refundSpell{ nullptr };
         RE::TESGlobal* poeBloodRitual{ nullptr };
@@ -40,6 +46,7 @@ namespace
 
     bool g_castingOwnSpell{ false };
     bool g_checkOrphanedConvergence{ false };
+    bool g_pendingRaceAbilityRefresh{ false };
     std::chrono::steady_clock::time_point g_lastGain{};
     std::chrono::steady_clock::time_point g_reachedMaxAt{};
 
@@ -64,7 +71,8 @@ namespace
 
     [[nodiscard]] bool IsOwnMagic(const RE::MagicItem* a_magic)
     {
-        return a_magic && (a_magic == g_forms.convergenceSpell || a_magic == g_forms.refundSpell);
+        return a_magic &&
+               (a_magic == g_forms.altmerAb || a_magic == g_forms.convergenceSpell || a_magic == g_forms.refundSpell);
     }
 
     [[nodiscard]] bool IsMagicSchool(RE::ActorValue a_av)
@@ -170,9 +178,13 @@ namespace
     {
         const float magickaPct = Hub::GetActorValuePercentage(a_altmer, RE::ActorValue::kMagicka);
         if (magickaPct > RESONANCE_REFUND_MIN_MAGICKA && g_forms.refundSpell) {
+            const float rawMax = a_altmer->GetActorValueMax(RE::ActorValue::kMagicka);
+            const float maxMag = std::isfinite(rawMax) ? std::max(0.0f, rawMax) : 0.0f;
+            const float refund = std::clamp(maxMag * REFUND_MAGICKA_PCT, REFUND_MAGICKA_MIN, REFUND_MAGICKA_MAX);
             OwnCastGuard guard;
-            Hub::CastOn(g_forms.refundSpell, a_altmer, a_altmer);
-            logger::debug("power: Aetherial Convergence refunded 40 Magicka at {:.0f}% Magicka", magickaPct * 100.0f);
+            Hub::CastOnWithMagnitude(g_forms.refundSpell, a_altmer, a_altmer, refund);
+            logger::debug("power: Aetherial Convergence refunded {:.1f} Magicka at {:.0f}% Magicka", refund,
+                          magickaPct * 100.0f);
         } else {
             logger::debug("power: Aetherial Convergence skipped Magicka refund at {:.0f}% Magicka", magickaPct * 100.0f);
         }
@@ -233,6 +245,7 @@ namespace Racials::Altmer
     {
         g_forms = {};
         g_forms.perk = Hub::Resolve<RE::BGSPerk>("Apo_Prov_Altmer_ResonancePerk", 0x982, Hub::AB_PLUGIN);
+        g_forms.altmerAb = Hub::Resolve<RE::SpellItem>("Apo_Prov_Altmer_Ab", 0x980, Hub::AB_PLUGIN);
         g_forms.convergenceSpell =
             Hub::Resolve<RE::SpellItem>("Apo_Prov_Altmer_ConvergenceSpell", 0x985, Hub::AB_PLUGIN);
         g_forms.refundSpell = Hub::Resolve<RE::SpellItem>("Apo_Prov_Altmer_RefundSpell", 0x987, Hub::AB_PLUGIN);
@@ -260,6 +273,7 @@ namespace Racials::Altmer
     {
         g_castingOwnSpell = false;
         g_checkOrphanedConvergence = true;
+        g_pendingRaceAbilityRefresh = false;
         g_lastGain = {};
         g_reachedMaxAt = {};
         g_convergedMagic = nullptr;
@@ -271,17 +285,35 @@ namespace Racials::Altmer
         g_lastAppliedEffect = nullptr;
         g_lastAppliedAt = {};
         g_latchedDualCastSpell = nullptr;
-        if (auto* player = Hub::Player();
-            player && g_forms.convergenceSpell && Hub::HasActiveEffectFrom(player, g_forms.convergenceSpell)) {
-            Hub::DispelEffectsFrom(player, g_forms.convergenceSpell);
-            logger::debug("power: cleared saved Aetherial Convergence marker on load");
+        if (auto* player = Hub::Player()) {
+            if (g_forms.convergenceSpell && Hub::HasActiveEffectFrom(player, g_forms.convergenceSpell)) {
+                Hub::DispelEffectsFrom(player, g_forms.convergenceSpell);
+                logger::debug("power: cleared saved Aetherial Convergence marker on load");
+            }
+            // Dispel stale serialized Vessel Magicka on upgraded Altmer saves and wait for node unlink before re-casting the racial ability
+            if (g_forms.altmerAb && Hub::HasStalePermanentAbilityMagnitude(player, g_forms.altmerAb)) {
+                Hub::DispelEffectsFrom(player, g_forms.altmerAb);
+                g_pendingRaceAbilityRefresh = true;
+                logger::info("Racials: dispelled stale Apo_Prov_Altmer_Ab, queued racial ability refresh.");
+            }
         }
     }
 
     void OnTick(RE::Actor* a_player, float a_delta)
     {
-        if (!a_player || (!g_checkOrphanedConvergence && !g_convergedMagic && !g_armedForNextCast)) {
+        if (!a_player ||
+            (!g_pendingRaceAbilityRefresh && !g_checkOrphanedConvergence && !g_convergedMagic && !g_armedForNextCast)) {
             return;
+        }
+        if (g_pendingRaceAbilityRefresh) {
+            if (!g_forms.altmerAb) {
+                g_pendingRaceAbilityRefresh = false;
+            } else if (!Hub::HasAnyEffectNodeFrom(a_player, g_forms.altmerAb)) {
+                g_pendingRaceAbilityRefresh = false;
+                OwnCastGuard guard;
+                a_player->CastPermanentMagic(false, false, true, false);
+                logger::info("Racials: re-applied Apo_Prov_Altmer_Ab permanent racial ability.");
+            }
         }
         if (!g_forms.convergenceSpell) return;
         if (g_checkOrphanedConvergence) {

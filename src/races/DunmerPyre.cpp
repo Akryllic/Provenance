@@ -26,24 +26,24 @@ namespace
     constexpr float PYRE_RADIUS_PER_STACK = 40.0f;
     constexpr float PYRE_DREAD_DURATION_BASE = 3.0f;
     constexpr float PYRE_DREAD_DURATION_PER_STACK = 1.0f;
-    constexpr float PYRE_BURN_DPS_BASE = 10.0f;
-    constexpr float PYRE_BURN_DPS_PER_STACK = 2.5f;
+    constexpr float PYRE_BURN_DPS_BASE = 8.0f;
+    constexpr float PYRE_BURN_DPS_PER_STACK = 2.0f;
+    constexpr float PYRE_BURN_HP_PCT_BASE = 0.012f;
+    constexpr float PYRE_BURN_HP_PCT_PER_STACK = 0.003f;
+    constexpr float PYRE_BURN_DPS_CAP = 35.0f;
     constexpr float PYRE_PUSH_HAVOK_BASE = 4.5f;
     constexpr float PYRE_PUSH_HAVOK_PER_STACK = 1.0f;
-
     constexpr float PYRE_MAX_Z_DELTA = 160.0f;
     constexpr float PYRE_PUSH_TIME = 0.24f;
     constexpr float PYRE_STAGGER_MIN = 0.55f;
     constexpr float PYRE_STAGGER_MAX = 0.85f;
     constexpr float PYRE_FEAR_LEVEL_MARGIN = 5.0f;
-
     // Hold re-arm across the Demoralize rout window plus 10s continuous out-of-combat peace
     constexpr float PYRE_TERROR_GUARD_BUFFER = 2.5f;
     constexpr float PYRE_OOC_REARM_DELAY = 10.0f;
     constexpr float HOSTILE_WATCH_WINDOW = 0.35f;
     constexpr float HEALTH_DROP_EPSILON = 0.05f;
     constexpr float MAX_TICK_DT = 0.5f;
-
     constexpr const char* PYRE_IGNITED_MESSAGE = "Veloth's Pyre answers.";
 
     struct PyreForms
@@ -53,7 +53,6 @@ namespace
         RE::BGSKeyword* actorTypeDwarven{ nullptr };
         RE::BGSKeyword* immuneParalysis{ nullptr };
         RE::TESRace* mammothRace{ nullptr };
-
         RE::SpellItem* onryoDreadSpell{ nullptr };
         RE::SpellItem* pyreTerrorSpell{ nullptr };
         std::array<RE::SpellItem*, PYRE_LEGACY_TIERS> pyreSpells{};
@@ -64,10 +63,8 @@ namespace
     bool g_pyreUsedThisFight{ false };
     std::int32_t g_pyreStokedStacks{ 0 };
     std::atomic<std::uint64_t> g_pyreGen{ 0 };
-
     float g_terrorGuardRemaining{ 0.0f };
     float g_peaceAfterGuard{ 0.0f };
-
     bool g_trackingCombatHealth{ false };
     float g_lastCombatHealth{ 0.0f };
     float g_hostileWatchRemaining{ 0.0f };
@@ -78,7 +75,6 @@ namespace
         if (auto* ui = RE::UI::GetSingleton(); ui && ui->GameIsPaused()) return 0.0f;
         return std::clamp(a_delta, 0.0f, MAX_TICK_DT);
     }
-
     [[nodiscard]] bool IsPushImmune(const RE::Actor* a_actor)
     {
         if (!a_actor) return true;
@@ -88,7 +84,6 @@ namespace
                (g_forms.actorTypeDwarven && a_actor->HasKeyword(g_forms.actorTypeDwarven)) ||
                (g_forms.immuneParalysis && a_actor->HasKeyword(g_forms.immuneParalysis));
     }
-
     [[nodiscard]] bool IsHealthDamagingEffectSetting(const RE::EffectSetting* a_base)
     {
         if (!a_base) return false;
@@ -222,7 +217,8 @@ namespace
         const float radius = PYRE_RADIUS_BASE + PYRE_RADIUS_PER_STACK * stacksF;
         const float radiusSq = radius * radius;
         const float dreadDuration = PYRE_DREAD_DURATION_BASE + PYRE_DREAD_DURATION_PER_STACK * stacksF;
-        const float burnDps = PYRE_BURN_DPS_BASE + PYRE_BURN_DPS_PER_STACK * stacksF;
+        const float flatBurnDps = PYRE_BURN_DPS_BASE + PYRE_BURN_DPS_PER_STACK * stacksF;
+        const float hpBurnPct = PYRE_BURN_HP_PCT_BASE + PYRE_BURN_HP_PCT_PER_STACK * stacksF;
         const float havokSpeed = PYRE_PUSH_HAVOK_BASE + PYRE_PUSH_HAVOK_PER_STACK * stacksF;
         auto* dmgSpell = g_forms.pyreDamageSpells[0];
         const auto origin = a_player->GetPosition();
@@ -263,8 +259,11 @@ namespace
             DispelPriorPyreEffects(victim);
 
             if (dmgSpell) {
+                const float rawMaxHP = victim->GetActorValueMax(RE::ActorValue::kHealth);
+                const float victimMaxHP = std::isfinite(rawMaxHP) ? std::max(0.0f, rawMaxHP) : 0.0f;
+                const float victimBurnDps = std::min(PYRE_BURN_DPS_CAP, flatBurnDps + hpBurnPct * victimMaxHP);
                 DunmerDetail::ScopedOwnCast guard;
-                Hub::CastOnWithMagnitude(dmgSpell, a_player, victim, burnDps);
+                Hub::CastOnWithMagnitude(dmgSpell, a_player, victim, victimBurnDps);
             }
 
             if (victim->IsDead()) continue;
@@ -307,9 +306,10 @@ namespace
         }
 
         logger::debug(
-            "power: Veloth's Pyre (+{} Cinder-Edge, r={:.0f}u, {:.1f}s dread/fear, {:.1f} Fire/s, {:.1f} m/s) hit {} "
-            "hostile(s) (pushed {}, fear cap lv {:.0f})",
-            stacks, radius, dreadDuration, burnDps, havokSpeed, struck.size(), pushedCount, fearLevelCap);
+            "power: Veloth's Pyre (+{} Cinder-Edge, r={:.0f}u, {:.1f}s dread/fear, {:.1f}+{:.1f}% HP Fire/s, {:.1f} m/s) "
+            "hit {} hostile(s) (pushed {}, fear cap lv {:.0f})",
+            stacks, radius, dreadDuration, flatBurnDps, hpBurnPct * 100.0f, havokSpeed, struck.size(), pushedCount,
+            fearLevelCap);
     }
 
     void QueuePyreShockwave(RE::Actor* a_player, std::int32_t a_stokedStacks)
@@ -398,7 +398,6 @@ namespace Racials::Dunmer::Detail::Pyre
     {
         g_pyreGen.fetch_add(1, std::memory_order_acq_rel);
     }
-
     void OnGameLoaded()
     {
         g_pyreGen.fetch_add(1, std::memory_order_acq_rel);
@@ -409,7 +408,6 @@ namespace Racials::Dunmer::Detail::Pyre
         g_lastCombatHealth = g_hostileWatchRemaining = g_preHitHealth = 0.0f;
         if (auto* player = Hub::Player()) SyncLoadedState(player);
     }
-
     void SyncLoadedState(RE::Actor* a_player)
     {
         if (ActiveSpell(a_player)) {
@@ -541,7 +539,6 @@ namespace Racials::Dunmer::Detail::Pyre
     {
         return g_pyreUsedThisFight || g_hostileWatchRemaining > 0.0f;
     }
-
     void OnHitTaken(const Internal::IncomingHitContext& a_hit)
     {
         if (g_pyreUsedThisFight || !g_forms.pyreSpells[0] || Menu::PyreHealthThreshold() <= 0.0f) return;
@@ -590,7 +587,6 @@ namespace Racials::Dunmer::Detail::Pyre
         }
         return false;
     }
-
     RE::SpellItem* ActiveSpell(RE::Actor* a_player)
     {
         auto* magicTarget = a_player ? a_player->AsMagicTarget() : nullptr;
@@ -604,7 +600,6 @@ namespace Racials::Dunmer::Detail::Pyre
         }
         return nullptr;
     }
-
     Hub::EffectTiming ActiveTiming(RE::Actor* a_player)
     {
         Hub::EffectTiming best;
@@ -638,7 +633,6 @@ namespace Racials::Dunmer::Detail::Pyre
     {
         return g_pyreStokedStacks;
     }
-
     void FillSnapshot(RE::Actor* a_player, Snapshot& a_out)
     {
         const bool active = ActiveSpell(a_player) != nullptr;
