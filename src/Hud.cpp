@@ -81,7 +81,7 @@ namespace
     std::atomic<std::uint32_t> g_generation{ 0 };
 
     std::atomic<bool> g_enabled{ true };
-    std::atomic<std::int32_t> g_style{ static_cast<std::int32_t>(Hud::Style::kAngled) };
+    std::atomic<std::int32_t> g_style{ static_cast<std::int32_t>(Hud::Style::kDialDiamond) };
     std::atomic<std::int32_t> g_backdrop{ static_cast<std::int32_t>(Hud::Backdrop::kGlass) };
     std::atomic<bool> g_showEmblem{ true };
     std::atomic<bool> g_decayBar{ true };
@@ -227,7 +227,7 @@ namespace Hud
 
         FUCK::RegisterWindow(Internal::CounterWidgetWindow());
         logger::info(
-            "Hud: racial counter widget registered, {}, style {} (backdrop {}, emblem {}, timer {}, label {}, always {}).",
+            "Hud: racial counter widget registered (H2 dial kit), {}, style {} (backdrop {}, emblem {}, timer {}, label {}, always {}).",
             g_enabled.load() ? "shown" : "hidden", g_style.load(), g_backdrop.load(), g_showEmblem.load() ? 1 : 0,
             g_decayBar.load() ? 1 : 0, g_showLabel.load() ? 1 : 0, g_alwaysShow.load() ? 1 : 0);
     }
@@ -327,7 +327,7 @@ namespace Hud
     void ResetDefaults()
     {
         SetEnabled(true);
-        SetStyle(Style::kAngled);
+        SetStyle(Style::kDialDiamond);
         SetBackdrop(Backdrop::kGlass);
         SetShowEmblem(true);
         SetDecayBar(true);

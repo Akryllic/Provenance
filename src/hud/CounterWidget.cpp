@@ -138,15 +138,10 @@ namespace
                                         void* a_atlas, float a_scale, float a_u, bool a_allowFontFallback)
     {
         BoxMetrics m;
-        m.segW = (a_style == Hud::Style::kAngled     ? (a_pips > 5 ? 18.0f : 32.0f)
-                  : a_style == Hud::Style::kDiamonds ? 16.0f
-                                                     : 14.0f) *
-                 a_u;
-        m.segH = (a_style == Hud::Style::kAngled     ? 10.0f
-                  : a_style == Hud::Style::kDiamonds ? 16.0f
-                                                     : 14.0f) *
-                 a_u;
-        m.gap = (a_style == Hud::Style::kAngled ? (a_pips > 5 ? 4.0f : 6.0f) : (a_pips > 5 ? 6.0f : 10.0f)) * a_u;
+        m.segW = (a_pips > 5 ? 18.0f : 32.0f) * a_u;
+        m.segH = 10.0f * a_u;
+        m.gap = (a_pips > 5 ? 4.0f : 6.0f) * a_u;
+        (void)a_style;
         m.notchExtra = a_notch > 0 ? 8.0f * a_u : 0.0f;
         const float barW =
             static_cast<float>(a_pips) * m.segW + static_cast<float>(a_pips - 1) * m.gap + m.notchExtra;
@@ -206,7 +201,7 @@ namespace
         return m;
     }
 
-    // A FLICK window that reports itself open draws over the game with the menu closed (legendman89/MCMMemory/include/menu/flick.hpp:239-249)
+    // A FLICK window that reports itself open draws over the game with the menu closed (Fuzzlesz/FUCK_API/FUCK_API.h:506-530)
     class CounterWidget final : public FUCK::IWindow
     {
     public:
@@ -225,7 +220,15 @@ namespace
                    FUCK::WindowFlags::kScalable | FUCK::WindowFlags::kHideWithHUD;
         }
 
-        ImVec2 GetDefaultSize() const override { return ImVec2(FUCK::UIScale(270.0f), FUCK::UIScale(68.0f)); }
+        ImVec2 GetDefaultSize() const override
+        {
+            const auto style = Hud::CurrentStyle();
+            if (style == Hud::Style::kDialDiamond || style == Hud::Style::kDialRound) {
+                const float w = Hud::ShowLabel() ? 74.0f : 43.0f;
+                return ImVec2(FUCK::UIScale(w), FUCK::UIScale(43.0f));
+            }
+            return ImVec2(FUCK::UIScale(270.0f), FUCK::UIScale(68.0f));
+        }
 
         // Centred low on the screen by default, or anchored from Provenance_Layout.ini in physical display pixels (Fuzzlesz/FUCK/src/FUCK-Windows.cpp:572-580)
         ImVec2 GetDefaultPos() const override
@@ -294,7 +297,8 @@ namespace
             const Hud::ColorRGB activeRgb = reading.crisis ? visual.crisis : (isPeak ? visual.peak : visual.base);
             const float pulse = isHot ? (0.5f + 0.5f * std::sin(static_cast<float>(FUCK::GetTime()) * 6.0f)) : 0.0f;
 
-            if (theme.visualStyle == Theme::VisualStyle::kVeldun) {
+            const bool isDialStyle = (style == Hud::Style::kDialDiamond || style == Hud::Style::kDialRound);
+            if (isDialStyle || theme.visualStyle == Theme::VisualStyle::kVeldun) {
                 Hud::Veldun::CounterDrawArgs args;
                 args.reading = reading;
                 args.visual = &visual;
@@ -457,9 +461,6 @@ namespace
 
             float x = colX;
             const float skewHalf = 2.5f * u;
-            const float emptyDiamondFillA = theme.hudSegEmptyFill.w * 0.8f;
-            const float emptyDiamondBorderA = std::min(1.0f, theme.hudSegEmptyBorder.w * (0.42f / 0.34f));
-            const float emptyPipBorderA = std::min(1.0f, theme.hudSegEmptyBorder.w * (0.48f / 0.34f));
             for (std::int32_t i = 0; i < pips; ++i) {
                 if (notch > 0 && i == notch) {
                     const ImVec4 notchCol =
@@ -468,8 +469,7 @@ namespace
                                                  theme.hudNotchIdle.w * alpha);
                     const float ext = 2.0f * u;
                     const float midX = x - m.gap * 0.5f + m.notchExtra * 0.5f;
-                    const float slant =
-                        (style == Hud::Style::kAngled) ? skewHalf * (1.0f + (2.0f * ext) / m.segH) : 0.0f;
+                    const float slant = skewHalf * (1.0f + (2.0f * ext) / m.segH);
                     FUCK::DrawLine(ImVec2(midX + slant, curY - ext), ImVec2(midX - slant, curY + m.segH + ext),
                                    notchCol, std::max(1.2f, 1.5f * u));
                     x += m.notchExtra;
@@ -480,67 +480,27 @@ namespace
                 const float popScale = 1.0f + popT * 0.22f;
                 const ImVec2 center{ x + m.segW * 0.5f, curY + m.segH * 0.5f };
 
-                if (style == Hud::Style::kAngled) {
-                    const float hw = (m.segW * 0.5f) * popScale;
-                    const float hh = (m.segH * 0.5f) * popScale;
-                    const float sk = skewHalf * popScale;
+                const float hw = (m.segW * 0.5f) * popScale;
+                const float hh = (m.segH * 0.5f) * popScale;
+                const float sk = skewHalf * popScale;
 
-                    if (theme.hudGlow && isFilled && (isHot || popT > 0.0f)) {
-                        const float haloAlpha = (0.20f + pulse * 0.14f + popT * 0.25f) * alpha;
-                        DrawAngledSegment(center, hw + 2.0f * u, hh + 2.0f * u, sk, Rgba(activeRgb, haloAlpha),
-                                          ImVec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f);
-                    }
-                    const ImVec4 segFill =
-                        isFilled ? Rgba(activeRgb, (0.92f + popT * 0.08f) * alpha)
-                                 : ImVec4(theme.hudSegEmptyFill.x, theme.hudSegEmptyFill.y, theme.hudSegEmptyFill.z,
-                                          theme.hudSegEmptyFill.w * alpha);
-                    const ImVec4 segBorder =
-                        isFilled ? ImVec4(1.0f, 1.0f, 1.0f, 0.35f * alpha)
-                                 : ImVec4(theme.hudSegEmptyBorder.x, theme.hudSegEmptyBorder.y,
-                                          theme.hudSegEmptyBorder.z, theme.hudSegEmptyBorder.w * alpha);
-                    DrawAngledSegment(center, hw, hh, sk, segFill, segBorder, std::max(1.0f, 1.0f * u));
-                    if (isFilled && popT > 0.0f) {
-                        DrawAngledSegment(center, hw, hh, sk, ImVec4(1.0f, 1.0f, 1.0f, popT * 0.65f * alpha),
-                                          ImVec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f);
-                    }
-                } else if (style == Hud::Style::kDiamonds) {
-                    const float hr = (m.segH * 0.5f) * popScale;
-                    if (theme.hudGlow && isFilled && (isHot || popT > 0.0f)) {
-                        const float haloAlpha = (0.20f + pulse * 0.14f + popT * 0.25f) * alpha;
-                        DrawDiamond(center, hr + 2.2f * u, Rgba(activeRgb, haloAlpha),
-                                    ImVec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f);
-                    }
-                    const ImVec4 segFill =
-                        isFilled ? Rgba(activeRgb, 0.95f * alpha)
-                                 : ImVec4(theme.hudSegEmptyFill.x, theme.hudSegEmptyFill.y, theme.hudSegEmptyFill.z,
-                                          emptyDiamondFillA * alpha);
-                    const ImVec4 segBorder =
-                        isFilled ? ImVec4(1.0f, 1.0f, 1.0f, 0.42f * alpha)
-                                 : ImVec4(theme.hudSegEmptyBorder.x, theme.hudSegEmptyBorder.y,
-                                          theme.hudSegEmptyBorder.z, emptyDiamondBorderA * alpha);
-                    DrawDiamond(center, hr, segFill, segBorder, std::max(1.0f, 1.2f * u));
-                    if (isFilled && popT > 0.0f) {
-                        DrawDiamond(center, hr, ImVec4(1.0f, 1.0f, 1.0f, popT * 0.65f * alpha),
-                                    ImVec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f);
-                    }
-                } else {
-                    const float rad = (m.segH * 0.5f) * popScale;
-                    const float outline = std::max(1.2f, 1.4f * u);
-                    if (isFilled) {
-                        if (theme.hudGlow && (isHot || popT > 0.0f)) {
-                            const float haloAlpha = (0.20f + pulse * 0.14f + popT * 0.25f) * alpha;
-                            FUCK::DrawCircleFilled(center, rad + 2.0f * u, Rgba(activeRgb, haloAlpha));
-                        }
-                        FUCK::DrawCircleFilled(center, rad, Rgba(activeRgb, 0.95f * alpha));
-                        if (popT > 0.0f) {
-                            FUCK::DrawCircleFilled(center, rad, ImVec4(1.0f, 1.0f, 1.0f, popT * 0.65f * alpha));
-                        }
-                    } else {
-                        FUCK::DrawCircle(center, rad - outline * 0.5f,
-                                         ImVec4(theme.hudSegEmptyBorder.x, theme.hudSegEmptyBorder.y,
-                                                theme.hudSegEmptyBorder.z, emptyPipBorderA * alpha),
-                                         0, outline);
-                    }
+                if (theme.hudGlow && isFilled && (isHot || popT > 0.0f)) {
+                    const float haloAlpha = (0.20f + pulse * 0.14f + popT * 0.25f) * alpha;
+                    DrawAngledSegment(center, hw + 2.0f * u, hh + 2.0f * u, sk, Rgba(activeRgb, haloAlpha),
+                                      ImVec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f);
+                }
+                const ImVec4 segFill =
+                    isFilled ? Rgba(activeRgb, (0.92f + popT * 0.08f) * alpha)
+                             : ImVec4(theme.hudSegEmptyFill.x, theme.hudSegEmptyFill.y, theme.hudSegEmptyFill.z,
+                                      theme.hudSegEmptyFill.w * alpha);
+                const ImVec4 segBorder =
+                    isFilled ? ImVec4(1.0f, 1.0f, 1.0f, 0.35f * alpha)
+                             : ImVec4(theme.hudSegEmptyBorder.x, theme.hudSegEmptyBorder.y,
+                                      theme.hudSegEmptyBorder.z, theme.hudSegEmptyBorder.w * alpha);
+                DrawAngledSegment(center, hw, hh, sk, segFill, segBorder, std::max(1.0f, 1.0f * u));
+                if (isFilled && popT > 0.0f) {
+                    DrawAngledSegment(center, hw, hh, sk, ImVec4(1.0f, 1.0f, 1.0f, popT * 0.65f * alpha),
+                                      ImVec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f);
                 }
 
                 x += m.segW + m.gap;
@@ -583,8 +543,10 @@ namespace
             const bool preview = FUCK::IsMenuOpen() && liveFilled == 0 && !reading.crisis && !reading.lit;
             const std::int32_t filled =
                 preview ? (notch > 0 ? notch : std::max(1, (pips * 3 + 4) / 5)) : liveFilled;
-            if (Theme::Current().visualStyle == Theme::VisualStyle::kVeldun) {
-                return Hud::Veldun::MeasureCounterSize(reading, visual, pips, filled, notch, Hud::CurrentStyle(),
+            const auto curStyle = Hud::CurrentStyle();
+            if (curStyle == Hud::Style::kDialDiamond || curStyle == Hud::Style::kDialRound ||
+                Theme::Current().visualStyle == Theme::VisualStyle::kVeldun) {
+                return Hud::Veldun::MeasureCounterSize(reading, visual, pips, filled, notch, curStyle,
                                                        Hud::ShowEmblem(), Hud::DecayBar(), Hud::ShowLabel(),
                                                        m_lastWindowScale, u);
             }

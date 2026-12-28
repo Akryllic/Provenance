@@ -11,6 +11,7 @@
 #include <FUCK_API.h>
 
 #include "FlickCompat.h"
+#include "FlickHudKit.h"
 #include "Hud.h"
 #include "Settings.h"
 #include "TargetOverlay.h"
@@ -229,6 +230,7 @@ namespace Menu
             return;
         }
         FlickCompat::CacheVersion();
+        FlickHudKit::CacheVersion();
         logger::info("Menu: FLICK API v{} active (v8 game fonts: {}, v9 themed primitives: {}).",
                      FlickCompat::ApiVersion(), FlickCompat::HasV8(), FlickCompat::HasV9());
 

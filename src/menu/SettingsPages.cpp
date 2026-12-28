@@ -263,11 +263,17 @@ namespace MenuDetail
                 FUCK::BeginDisabled(!counterHud);
 
                 int hudStyle = static_cast<int>(Hud::CurrentStyle());
-                const char* hudStyles[] = { "Angled Bar", "Runic Diamonds", "Minimal Pips" };
+                const char* hudStyles[] = { "Diamond Dial", "Round Dial", "Classic Bar" };
                 if (FUCK::Combo("Counter Style", &hudStyle, hudStyles, static_cast<int>(std::size(hudStyles)))) {
                     Hud::SetStyle(static_cast<Hud::Style>(hudStyle));
                 }
-                FUCK::SetTooltip("Changes how each stack segment is drawn on the HUD widget.");
+                FUCK::SetTooltip(
+                    "Diamond Dial: pointed-arc stack ring around a rotated diamond emblem core.\n"
+                    "Round Dial: pointed-arc stack ring around a circular emblem core.\n"
+                    "Classic Bar: horizontal segmented bar with race emblem and title.");
+
+                const bool isClassicBar = (hudStyle == static_cast<int>(Hud::Style::kClassicBar));
+                FUCK::BeginDisabled(!isClassicBar);
 
                 int hudBackdrop = static_cast<int>(Hud::CurrentBackdrop());
                 const char* hudBackdrops[] = { "Off", "Glass Plate", "Soft Vignette" };
@@ -275,35 +281,44 @@ namespace MenuDetail
                     Hud::SetBackdrop(static_cast<Hud::Backdrop>(hudBackdrop));
                 }
                 FUCK::SetTooltip(
+                    "Applies to Classic Bar only.\n"
                     "Off: floating elements only.\n"
                     "Glass Plate: crisp dark translucent card with border.\n"
-                    "Soft Vignette: subtle feathered dark shadow behind the counter, like subtitle shading.");
+                    "Soft Vignette: subtle feathered dark shadow behind the counter.");
 
                 bool showEmblem = Hud::ShowEmblem();
                 if (FUCK::Checkbox("Race Emblem", &showEmblem)) {
                     Hud::SetShowEmblem(showEmblem);
                 }
-                FUCK::SetTooltip("Shows the per-race diamond emblem beside the HUD counter.");
+                FUCK::SetTooltip(
+                    "Applies to Classic Bar only.\n"
+                    "Dial styles always show your race emblem inside the core.");
+
+                FUCK::EndDisabled();
 
                 bool decayBar = Hud::DecayBar();
-                if (FUCK::Checkbox("Decay & Buff Timer Bar", &decayBar)) {
+                if (FUCK::Checkbox("Decay & Buff Timer", &decayBar)) {
                     Hud::SetDecayBar(decayBar);
                 }
                 FUCK::SetTooltip(
-                    "Draws a thin timer bar underneath the segments that drains as stacks cool down or a crisis buff expires.");
+                    "Draws a thin timer arc inside the dial ring (or a bar under\n"
+                    "Classic Bar) that drains as stacks cool down or a buff expires.");
 
                 bool showLabel = Hud::ShowLabel();
-                if (FUCK::Checkbox("Counter Label & Readout", &showLabel)) {
+                if (FUCK::Checkbox("Numeric Readout", &showLabel)) {
                     Hud::SetShowLabel(showLabel);
                 }
                 FUCK::SetTooltip(
-                    "Shows the signature ability name and numeric stack readout above the segments.");
+                    "Shows the compact stack readout beside the dial (e.g. 3/5),\n"
+                    "or the ability title and readout above Classic Bar.");
 
                 bool alwaysShow = Hud::AlwaysShow();
                 if (FUCK::Checkbox("Always Show", &alwaysShow)) {
                     Hud::SetAlwaysShow(alwaysShow);
                 }
-                FUCK::SetTooltip("Keeps the HUD counter visible out of combat at zero stacks instead of fading out.");
+                FUCK::SetTooltip(
+                    "Keeps the HUD counter visible at zero stacks instead of\n"
+                    "auto-fading out.");
 
                 FUCK::EndDisabled();
 

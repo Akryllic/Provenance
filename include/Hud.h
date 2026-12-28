@@ -26,9 +26,9 @@ namespace Hud
 
     enum class Style : std::int32_t
     {
-        kAngled = 0,
-        kDiamonds = 1,
-        kPips = 2,
+        kDialDiamond = 0,
+        kDialRound = 1,
+        kClassicBar = 2,
     };
 
     enum class Backdrop : std::int32_t

@@ -21,7 +21,7 @@ namespace Hud::Veldun
         std::int32_t pips{ 5 };
         std::int32_t filled{ 0 };
         std::int32_t notch{ 0 };
-        Hud::Style style{ Hud::Style::kAngled };
+        Hud::Style style{ Hud::Style::kDialDiamond };
         Hud::Backdrop backdrop{ Hud::Backdrop::kNone };
         bool showEmblem{ true };
         bool showTimer{ true };
@@ -70,7 +70,7 @@ namespace Hud::Veldun
                                             Hud::Style a_style, bool a_showEmblem, bool a_showTimer, bool a_showLabel,
                                             float a_scale, float a_u);
 
-    // Draws the frameless Vel'dun Morrowind racial counter widget inside the active FLICK HUD window.
+    // Draws the Vel'dun pointed-arc dial (H2 diamond or #5 round core) or classic horizontal bar inside the active FLICK HUD window.
     void DrawCounter(const CounterDrawArgs& a_args);
 
     // Draws a Vel'dun Morrowind target mark crest plus TrueHUD-matched shadowed label and countdown.

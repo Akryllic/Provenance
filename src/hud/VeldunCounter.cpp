@@ -11,6 +11,7 @@
 
 #include "EmblemAtlas.h"
 #include "FlickCompat.h"
+#include "FlickHudKit.h"
 #include "Theme.h"
 
 namespace
@@ -229,20 +230,10 @@ namespace
         m.emblemGap = VELDUN_EMBLEM_GAP * a_u;
         m.emblemBlockW = a_showEmblem ? (m.emblemR * 2.0f + m.emblemGap) : 0.0f;
 
-        if (a_style == Hud::Style::kAngled) {
-            m.barW = VELDUN_BAR_WIDTH * a_u;
-            m.barH = VELDUN_BAR_HEIGHT * a_u;
-        } else if (a_style == Hud::Style::kDiamonds) {
-            const float step = (a_pips > 5 ? 19.0f : 23.0f) * a_u;
-            const float extra = a_notch > 0 ? 7.0f * a_u : 0.0f;
-            m.barW = std::max(146.0f * a_u, static_cast<float>(a_pips) * step + extra);
-            m.barH = 14.0f * a_u;
-        } else {
-            const float step = (a_pips > 5 ? 16.0f : 20.0f) * a_u;
-            const float extra = a_notch > 0 ? 7.0f * a_u : 0.0f;
-            m.barW = std::max(136.0f * a_u, static_cast<float>(a_pips) * step + extra);
-            m.barH = 11.0f * a_u;
-        }
+        m.barW = VELDUN_BAR_WIDTH * a_u;
+        m.barH = VELDUN_BAR_HEIGHT * a_u;
+        (void)a_style;
+        (void)a_notch;
 
         m.title = SelectTitle(a_reading, a_visual, theme.titleCaseLabels);
         std::snprintf(m.countText, sizeof(m.countText), "%d / %d", a_filled, a_pips);
@@ -406,60 +397,109 @@ namespace
         (void)barW;
     }
 
-    void DrawVeldunDiscretePips(const ImVec2& a_barMin, const ImVec2& a_barMax,
-                                const Hud::Veldun::CounterDrawArgs& a_args, const ResolvedPalette& a_pal)
+    [[nodiscard]] ImVec2 MeasureDialSize(std::int32_t a_pips, std::int32_t a_filled, bool a_showLabel, float a_u) noexcept
+    {
+        const float dialBox = (FlickHudKit::kDefaultDialOuterRadius + FlickHudKit::kDefaultDialPad) * 2.0f * a_u;
+        if (!a_showLabel) {
+            return ImVec2(dialBox, dialBox);
+        }
+        char buf[16]{};
+        const int len = std::snprintf(buf, sizeof(buf), "%d/%d", a_filled, a_pips);
+        const float numW = static_cast<float>(std::max(3, len)) * 7.2f * a_u;
+        return ImVec2(dialBox + 7.0f * a_u + numW + 3.0f * a_u, dialBox);
+    }
+
+    void DrawVeldunPointedDial(const Hud::Veldun::CounterDrawArgs& a_args)
     {
         const float u = a_args.u;
         const float alpha = a_args.alpha;
-        const float stroke = std::max(1.0f, 1.0f * u);
+        const auto pal = FlickHudKit::ResolveVeldunPalette(Theme::Current().inheritFlickTheme);
+        const bool isDiamond = (a_args.style == Hud::Style::kDialDiamond);
+        const auto coreShape = isDiamond ? FlickHudKit::DialCoreShape::kDiamond : FlickHudKit::DialCoreShape::kRound;
+
+        const float rOut = FlickHudKit::kDefaultDialOuterRadius * u;
+        const float bandW = FlickHudKit::kDefaultDialBandWidth * u;
+        const float coreR = FlickHudKit::kDefaultDialCoreRadius * u;
+        const float pad = FlickHudKit::kDefaultDialPad * u;
+        const float dialBox = (rOut + pad) * 2.0f;
+        const float shadowOff = std::max(1.0f, 1.0f * u);
+
+        char countBuf[16]{};
+        ImFont* numFont = nullptr;
+        ImVec2 numSz{ 0.0f, 0.0f };
+        const float numGap = a_args.showLabel ? (7.0f * u) : 0.0f;
+        if (a_args.showLabel) {
+            std::snprintf(countBuf, sizeof(countBuf), "%d/%d", a_args.filled, a_args.pips);
+            numFont = FlickHudKit::Font(a_args.isHot ? FUCK::Font::kBold : FUCK::Font::kMedium);
+            const float fontSize = std::max(10.0f, 12.5f * u);
+            if (numFont) {
+                FUCK::PushFont(numFont, fontSize);
+            }
+            numSz = FUCK::CalcTextSize(countBuf);
+        }
+
+        const float totalW = a_args.showLabel ? (dialBox + numGap + numSz.x + 3.0f * u) : dialBox;
+        const float totalH = dialBox;
+
+        const ImVec2 origin = FUCK::GetCursorScreenPos();
+        FUCK::Dummy(ImVec2(totalW, totalH));
+
+        const ImVec2 center{ origin.x + rOut + pad, origin.y + rOut + pad };
         const auto fillRgb = HarmonizeFill(a_args.activeRgb, a_args.reading.crisis);
-        const bool diamonds = a_args.style == Hud::Style::kDiamonds;
-        const float cellSize = diamonds ? (13.0f * u) : (10.5f * u);
-        const float gap = (a_args.pips > 5 ? 6.0f : 9.0f) * u;
-        const float notchExtra = a_args.notch > 0 ? 7.0f * u : 0.0f;
-        const float midY = (a_barMin.y + a_barMax.y) * 0.5f;
+        const float popT = (a_args.popIndex >= 0 && a_args.popAge < a_args.popSeconds)
+                               ? (1.0f - a_args.popAge / a_args.popSeconds)
+                               : 0.0f;
 
-        float x = a_barMin.x + cellSize * 0.5f;
-        for (std::int32_t i = 0; i < a_args.pips; ++i) {
-            if (a_args.notch > 0 && i == a_args.notch) {
-                const float divX = x - cellSize * 0.5f + (notchExtra - gap) * 0.5f;
-                const ImVec4 divCol = a_args.filled >= a_args.notch ? WithAlpha(a_pal.frameOuter, 0.92f * alpha)
-                                                                    : WithAlpha(a_pal.frameInner, 0.72f * alpha);
-                FUCK::DrawLine(ImVec2(divX, a_barMin.y), ImVec2(divX, a_barMax.y), divCol, stroke);
-                x += notchExtra;
+        FlickHudKit::DiscreteDialParams dial{};
+        dial.center = center;
+        dial.outerRadius = rOut;
+        dial.bandWidth = bandW;
+        dial.coreRadius = coreR;
+        dial.coreShape = coreShape;
+        dial.pips = a_args.pips;
+        dial.filled = a_args.filled;
+        dial.notch = a_args.notch;
+        dial.fillColor = RgbAlpha(fillRgb, 1.0f);
+        dial.alertCoreFill = pal.coreAlertBg;
+        dial.timerFrac = (a_args.filled == 0 && !a_args.reading.crisis && !a_args.reading.lit)
+                             ? 0.0f
+                             : std::clamp(a_args.timerFrac, 0.0f, 1.0f);
+        dial.timerTicking = a_args.ticking;
+        dial.showTimer = a_args.showTimer;
+        dial.alert = a_args.isHot;
+        dial.popIndex = a_args.popIndex;
+        dial.popFrac = popT;
+        dial.alpha = alpha;
+        dial.u = u;
+        FlickHudKit::DrawDiscretePointedDial(dial, pal);
+
+        const ImVec4 iconTint = a_args.isHot
+                                    ? ImVec4(0.949f, 0.925f, 0.894f, 0.98f * alpha)
+                                    : (a_args.filled > 0 ? FlickHudKit::WithAlpha(pal.frameOuter, 0.96f * alpha)
+                                                         : FlickHudKit::WithAlpha(pal.frameOuter, 0.84f * alpha));
+        const float emblemRadius = coreR * (isDiamond ? 0.78f : 0.94f);
+        if (!EmblemAtlas::Draw(a_args.visual->emblemIcon, center, emblemRadius, iconTint, 0.78f * alpha,
+                               0.75f * u) &&
+            a_args.visual->iconGlyph && *a_args.visual->iconGlyph) {
+            if (ImFont* iconFont = FlickHudKit::Font(FUCK::Font::kGameIcons)) {
+                FUCK::PushFontScaled(iconFont, 0.44f * a_args.scale);
+                const ImVec2 iconSize = FUCK::CalcTextSize(a_args.visual->iconGlyph);
+                FlickHudKit::DrawShadowedText(ImVec2(center.x - iconSize.x * 0.5f, center.y - iconSize.y * 0.5f),
+                                              iconTint, FlickHudKit::WithAlpha(pal.shadow, alpha), shadowOff,
+                                              a_args.visual->iconGlyph);
+                FUCK::PopFont();
             }
+        }
 
-            const bool isFilled = i < a_args.filled;
-            const float popT = (i == a_args.popIndex && a_args.popAge < a_args.popSeconds)
-                                   ? (1.0f - a_args.popAge / a_args.popSeconds)
-                                   : 0.0f;
-            const float rad = (cellSize * 0.5f) * (1.0f + popT * 0.16f);
-            const ImVec2 center{ x, midY };
-
-            const ImVec4 fillCol =
-                isFilled ? RgbAlpha(fillRgb, 0.94f * alpha) : WithAlpha(a_pal.trackBg, 0.92f * alpha);
-            const ImVec4 edgeCol = isFilled ? WithAlpha(a_pal.frameOuter, 0.95f * alpha)
-                                            : WithAlpha(a_pal.frameInner, 0.82f * alpha);
-
-            if (diamonds) {
-                DrawDiamond(center, rad + stroke, ImVec4(0.0f, 0.0f, 0.0f, 0.80f * alpha),
-                            ImVec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f);
-                DrawDiamond(center, rad, fillCol, edgeCol, stroke);
-                if (isFilled && popT > 0.0f) {
-                    DrawDiamond(center, rad * 0.75f, ImVec4(1.0f, 1.0f, 1.0f, popT * 0.55f * alpha),
-                                ImVec4(0.0f, 0.0f, 0.0f, 0.0f), 0.0f);
-                }
-            } else {
-                const ImVec2 p0{ center.x - rad, center.y - rad };
-                const ImVec2 p1{ center.x + rad, center.y + rad };
-                const float ch = 2.0f * u;
-                DrawChamferBarOutline(ImVec2(p0.x - stroke, p0.y - stroke), ImVec2(p1.x + stroke, p1.y + stroke), ch,
-                                      ImVec4(0.0f, 0.0f, 0.0f, 0.80f * alpha), stroke);
-                DrawChamferBarFilled(p0, p1, ch, fillCol);
-                DrawChamferBarOutline(p0, p1, ch, edgeCol, stroke);
+        if (a_args.showLabel) {
+            const ImVec4 numInk = a_args.isHot ? LiftTone(a_args.activeRgb, 0.52f, 0.98f * alpha)
+                                               : FlickHudKit::WithAlpha(pal.frameOuter, 0.98f * alpha);
+            const ImVec4 outlineCol{ 0.0f, 0.0f, 0.0f, 0.90f * alpha };
+            const ImVec2 numPos{ origin.x + dialBox + numGap, origin.y + (totalH - numSz.y) * 0.5f };
+            FlickHudKit::DrawOutlinedText(numPos, numInk, outlineCol, shadowOff, countBuf);
+            if (numFont) {
+                FUCK::PopFont();
             }
-
-            x += cellSize + gap;
         }
     }
 }
@@ -470,6 +510,9 @@ namespace Hud::Veldun
                               std::int32_t a_pips, std::int32_t a_filled, std::int32_t a_notch, Hud::Style a_style,
                               bool a_showEmblem, bool a_showTimer, bool a_showLabel, float a_scale, float a_u)
     {
+        if (a_style == Hud::Style::kDialDiamond || a_style == Hud::Style::kDialRound) {
+            return MeasureDialSize(a_pips, a_filled, a_showLabel, a_u);
+        }
         const auto m = MeasureVeldun(a_reading, a_visual, a_pips, a_filled, a_notch, a_style, a_showEmblem, a_showTimer,
                                      a_showLabel, a_reading.ticking, a_reading.timerTenths, a_scale, a_u, false);
         return ImVec2(m.totalW, m.totalH);
@@ -478,6 +521,11 @@ namespace Hud::Veldun
     void DrawCounter(const CounterDrawArgs& a_args)
     {
         if (!a_args.visual || a_args.alpha <= 0.0f || a_args.u <= 0.0f) return;
+
+        if (a_args.style == Hud::Style::kDialDiamond || a_args.style == Hud::Style::kDialRound) {
+            DrawVeldunPointedDial(a_args);
+            return;
+        }
 
         const auto& theme = Theme::Current();
         const auto pal = ResolvePalette(theme);
@@ -584,16 +632,12 @@ namespace Hud::Veldun
 
         const ImVec2 barMin{ colX, curY };
         const ImVec2 barMax{ colRight, curY + m.barH };
-        if (a_args.style == Hud::Style::kAngled) {
-            DrawVeldunSegmentedBar(barMin, barMax, a_args, pal);
-        } else {
-            DrawVeldunDiscretePips(barMin, barMax, a_args, pal);
-        }
+        DrawVeldunSegmentedBar(barMin, barMax, a_args, pal);
 
         if (a_args.showTimer) {
             const float ty = barMax.y + m.timerGap;
             const float tw = colRight - colX;
-            const float insetCh = (a_args.style == Hud::Style::kAngled) ? (VELDUN_CHAMFER * u * 0.8f) : 0.0f;
+            const float insetCh = VELDUN_CHAMFER * u * 0.8f;
             const ImVec2 tMin{ colX + insetCh, ty };
             const ImVec2 tMax{ colX + tw - insetCh, ty + m.timerH };
 
